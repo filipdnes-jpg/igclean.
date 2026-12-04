@@ -1,0 +1,44 @@
+name: Zostav apku
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Nainštaluj XcodeGen
+        run: brew install xcodegen
+
+      - name: Vytvor Xcode projekt
+        run: xcodegen generate
+
+      - name: Zostav apku (bez podpisu – podpíše ju SideStore)
+        run: |
+          xcodebuild -project IGClean.xcodeproj -scheme IGClean \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Zabaľ do .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/IGClean.app Payload/
+          zip -qr IGClean.ipa Payload
+
+      - name: Zverejni na stránke Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ github.run_number }}" IGClean.ipa \
+            --title "IGClean ${{ github.run_number }}" \
+            --notes "Stiahni IGClean.ipa a otvor ho v SideStore." \
+            --repo "${{ github.repository }}"

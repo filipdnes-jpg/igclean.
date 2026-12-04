@@ -1,0 +1,42 @@
+name: IGClean
+options:
+  bundleIdPrefix: local.igclean
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  IGClean:
+    type: application
+    platform: iOS
+    sources:
+      - path: IGClean
+        excludes:
+          - "inject.js"
+          - "Info.plist"
+      - path: IGClean/inject.js
+        buildPhase: resources
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.igclean.app
+        PRODUCT_NAME: IGClean
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: IGClean/Info.plist
+      properties:
+        CFBundleDisplayName: IG
+        UILaunchScreen: {}
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSPhotoLibraryUsageDescription: Na nahrávanie fotiek a videí na Instagram.
+        NSCameraUsageDescription: Na fotenie priamo do Instagramu.
+        NSMicrophoneUsageDescription: Na nahrávanie videí a hlasových správ.
+        CFBundleURLTypes:
+          - CFBundleURLName: local.igclean.app
+            CFBundleURLSchemes:
+              - igclean
