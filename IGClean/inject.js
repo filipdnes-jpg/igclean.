@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      1.4
+// @version      1.5
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -99,7 +99,7 @@
         oznam = document.createElement('div');
         oznam.id = 'igclean-oznam';
         oznam.style.cssText = 'margin:24px 16px;padding:16px;border-radius:14px;background:#1c1c1e;color:#f5f5f5;font:15px/1.4 -apple-system,sans-serif;text-align:center';
-        oznam.innerHTML = '<div style="font-weight:600;font-size:17px;margin-bottom:6px">Dnešných 40 minút je minutých</div>Feed je vypnutý do polnoci. Stories, správy, vyhľadávanie a profil fungujú ďalej.';
+        oznam.innerHTML = '<div style="font-weight:600;font-size:17px;margin-bottom:6px">Dnešný limit je minutý</div>Feed je vypnutý do polnoci. Stories, správy, vyhľadávanie a profil fungujú ďalej. Minúty navyše si pridáš cez časovač hore.';
         main.appendChild(oznam);
       }
     } else if (oznam) {
@@ -130,8 +130,56 @@
     });
   }
 
+  // ===== Spodná lišta Instagramu: apka má vlastnú, tak túto skryjeme =====
+  function igSpodnaLista() {
+    const kandidati = document.querySelectorAll('a[href="/direct/inbox/"], a[href="/explore/"]');
+    for (const a of kandidati) {
+      let el = a;
+      for (let i = 0; i < 10 && el && el !== document.body; i++, el = el.parentElement) {
+        const cs = getComputedStyle(el);
+        if (cs.position === 'fixed' || cs.position === 'sticky') {
+          const r = el.getBoundingClientRect();
+          if (r.height > 0 && r.top > innerHeight * 0.6 && r.height < 140) return el;
+          break;
+        }
+      }
+    }
+    return null;
+  }
+
+  // cesta k vlastnému profilu (posledný odkaz v spodnej lište Instagramu), uložíme si ju
+  function profilCesta() {
+    try { return localStorage.getItem('igclean-profil'); } catch (e) { return null; }
+  }
+
+  function spracujSpodnuListu() {
+    const lista = igSpodnaLista();
+    if (!lista) return;
+    const odkazy = Array.from(lista.querySelectorAll('a[href]')).map(cestaOdkazu)
+      .filter((c) => { const k = c.split('/').filter(Boolean); return k.length === 1 && !neprofilove.includes(k[0]); });
+    const profil = odkazy[odkazy.length - 1];
+    if (profil && profil !== profilCesta()) {
+      try { localStorage.setItem('igclean-profil', profil); } catch (e) {}
+      try { window.webkit.messageHandlers.igclean.postMessage({ profil: profil }); } catch (e) {}
+    }
+    skry(lista);
+  }
+
+  // apka volá pri ťuknutí na svoju lištu: prejde na stránku bez nového načítania
+  window.__igcleanGo = function (kam) {
+    const ciele = { home: '/', search: '/explore/', messages: '/direct/inbox/', profile: profilCesta() };
+    const ciel = ciele[kam];
+    if (!ciel) return false;
+    if (location.pathname === ciel) { window.scrollTo({ top: 0, behavior: 'smooth' }); return true; }
+    const a = Array.from(document.querySelectorAll('a[href]')).find((x) => cestaOdkazu(x) === ciel);
+    if (a) { a.click(); return true; }
+    location.assign(ciel);
+    return true;
+  };
+
   function prejdiStranku() {
     vlozZakladneCss();
+    spracujSpodnuListu();
     odstranBanner();
     uplatniLimit();
     skryMriezku();

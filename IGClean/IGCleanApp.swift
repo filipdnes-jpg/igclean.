@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UIKit
 
 @main
 struct IGCleanApp: App {
@@ -7,14 +8,80 @@ struct IGCleanApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                Color.black.ignoresSafeArea()
+            RootView(model: model)
+                .preferredColorScheme(.dark)
+                // igclean://inbox → správy,  igclean://home → domov
+                .onOpenURL { url in model.handle(url) }
+        }
+    }
+}
+
+// MARK: - Záložky vlastnej spodnej lišty
+
+enum AppTab: String, CaseIterable {
+    case home, search, messages, profile
+
+    var title: String {
+        switch self {
+        case .home: return "Domov"
+        case .search: return "Hľadať"
+        case .messages: return "Správy"
+        case .profile: return "Profil"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .home: return "house"
+        case .search: return "magnifyingglass"
+        case .messages: return "paperplane"
+        case .profile: return "person.crop.circle"
+        }
+    }
+
+    var iconActive: String {
+        switch self {
+        case .home: return "house.fill"
+        case .search: return "magnifyingglass"
+        case .messages: return "paperplane.fill"
+        case .profile: return "person.crop.circle.fill"
+        }
+    }
+}
+
+// MARK: - Hlavná obrazovka
+
+struct RootView: View {
+    @ObservedObject var model: WebModel
+    @State private var showLimitSheet = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
                 WebContainer(webView: model.webView)
+                if model.currentTab == .home && !model.keyboardVisible {
+                    TimerPill(remaining: model.remainingMinutes, reached: model.limitReached) {
+                        showLimitSheet = true
+                    }
+                    .padding(.top, 9)
+                    .transition(.opacity)
+                }
             }
-            .preferredColorScheme(.dark)
-            .statusBarHidden(false)
-            // igclean://inbox  → správy,  igclean://home → domov
-            .onOpenURL { url in model.handle(url) }
+            if !model.keyboardVisible {
+                TabBar(current: model.currentTab) { tab in model.go(tab) }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .padding(.bottom, 2)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .animation(.spring(response: 0.3, dampingFraction: 1), value: model.keyboardVisible)
+        .animation(.easeOut(duration: 0.15), value: model.currentTab)
+        .sheet(isPresented: $showLimitSheet) {
+            LimitSheet(model: model)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
     }
 }
@@ -25,21 +92,289 @@ struct WebContainer: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
-// ===== Denný limit používania =====
+// Stlačenie: jemné zmenšenie hneď pri dotyku, pružina bez odskoku
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 1), value: configuration.isPressed)
+    }
+}
+
+struct TabBar: View {
+    let current: AppTab?
+    let onSelect: (AppTab) -> Void
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(AppTab.allCases, id: \.self) { tab in
+                Button { onSelect(tab) } label: { item(tab, active: tab == current) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(tab == current ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.4), radius: 16, x: 0, y: 8)
+        .animation(.spring(response: 0.35, dampingFraction: 1), value: current)
+    }
+
+    @ViewBuilder
+    private func item(_ tab: AppTab, active: Bool) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: active ? tab.iconActive : tab.icon)
+                .font(.system(size: 20, weight: active ? .semibold : .regular))
+                .frame(height: 24)
+            Text(tab.title)
+                .font(.system(size: 10, weight: .semibold))
+        }
+        .foregroundColor(active ? .white : Color.white.opacity(0.55))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 7)
+        .background {
+            if active {
+                Capsule()
+                    .fill(Color.white.opacity(0.14))
+                    .matchedGeometryEffect(id: "aktivna", in: ns)
+            }
+        }
+        .contentShape(Capsule())
+    }
+}
+
+struct TimerPill: View {
+    let remaining: Int
+    let reached: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "timer")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(reached ? .orange : .green)
+                Text(reached ? "Limit minutý" : "Zostáva \(remaining) min")
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityHint("Otvorí prehľad času a pridanie minút")
+    }
+}
+
+// MARK: - Okno časovača a +5 minút
+
+struct MathProblem {
+    let text: String
+    let answer: Int
+
+    static func random() -> MathProblem {
+        switch Int.random(in: 0...2) {
+        case 0:
+            let a = Int.random(in: 12...29)
+            let b = Int.random(in: 3...9)
+            return MathProblem(text: "\(a) × \(b)", answer: a * b)
+        case 1:
+            let a = Int.random(in: 25...89)
+            let b = Int.random(in: 12...49)
+            let c = Int.random(in: 10...min(60, a + b - 10))
+            return MathProblem(text: "\(a) + \(b) − \(c)", answer: a + b - c)
+        default:
+            let a = Int.random(in: 6...12)
+            let b = Int.random(in: 6...12)
+            let c = Int.random(in: 10...50)
+            return MathProblem(text: "\(a) × \(b) + \(c)", answer: a * b + c)
+        }
+    }
+}
+
+struct Shake: GeometryEffect {
+    var amount: CGFloat
+    var animatableData: CGFloat {
+        get { amount }
+        set { amount = newValue }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 8 * sin(amount * .pi * 4), y: 0))
+    }
+}
+
+struct LimitSheet: View {
+    @ObservedObject var model: WebModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var problem: MathProblem?
+    @State private var answer = ""
+    @State private var wrong = false
+    @State private var shake: CGFloat = 0
+    @State private var justAdded = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 18) {
+            if let p = problem {
+                solveView(p)
+            } else {
+                overview
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color(white: 0.08).ignoresSafeArea())
+        .animation(.spring(response: 0.35, dampingFraction: 1), value: problem?.text)
+    }
+
+    private var overview: some View {
+        VStack(spacing: 16) {
+            Text("Dnešný čas")
+                .font(.system(size: 22, weight: .bold))
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.1), lineWidth: 12)
+                Circle()
+                    .trim(from: 0, to: model.progress)
+                    .stroke(model.limitReached ? Color.orange : Color.green,
+                            style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                VStack(spacing: 2) {
+                    Text("\(model.remainingMinutes)")
+                        .font(.system(size: 40, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                    Text("min zostáva")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .frame(width: 140, height: 140)
+            Text("Použité \(model.usedMinutes) z \(model.limitMinutes) min")
+                .font(.system(size: 15))
+                .foregroundColor(.secondary)
+            if justAdded {
+                Label("+5 minút pridaných", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.green)
+            }
+            Button {
+                startProblem()
+            } label: {
+                Text("+5 minút")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .buttonBorderShape(.capsule)
+            .disabled(!model.canAddBonus)
+            Text(model.canAddBonus
+                 ? "Vyrieš príklad a pridaj si 5 minút. Dnes ešte \(UsageTracker.maxBonuses - model.bonusesToday)×."
+                 : "Dnes si už pridal \(UsageTracker.maxBonuses)×. Zajtra znova.")
+                .font(.system(size: 13))
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private func solveView(_ p: MathProblem) -> some View {
+        VStack(spacing: 16) {
+            Text("Vyrieš príklad")
+                .font(.system(size: 22, weight: .bold))
+            Text("\(p.text) = ?")
+                .font(.system(size: 36, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .modifier(Shake(amount: shake))
+            TextField("Výsledok", text: $answer)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.center)
+                .font(.system(size: 28, weight: .semibold, design: .rounded))
+                .padding(.vertical, 12)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .focused($focused)
+            if wrong {
+                Text("To nie je správne, skús znova")
+                    .font(.system(size: 15))
+                    .foregroundColor(.orange)
+            }
+            Button {
+                check(p)
+            } label: {
+                Text("Overiť")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .buttonBorderShape(.capsule)
+            .disabled(answer.isEmpty)
+            Button("Zrušiť") {
+                problem = nil
+                answer = ""
+                wrong = false
+            }
+            .foregroundColor(.secondary)
+        }
+        .onAppear { focused = true }
+    }
+
+    private func startProblem() {
+        problem = MathProblem.random()
+        answer = ""
+        wrong = false
+        justAdded = false
+    }
+
+    private func check(_ p: MathProblem) {
+        if Int(answer.trimmingCharacters(in: .whitespaces)) == p.answer {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            model.addBonus()
+            problem = nil
+            answer = ""
+            wrong = false
+            justAdded = true
+        } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            wrong = true
+            answer = ""
+            if !reduceMotion {
+                withAnimation(.linear(duration: 0.4)) { shake += 1 }
+            }
+        }
+    }
+}
+
+// MARK: - Denný limit používania
+
 final class UsageTracker {
-    static let limitMinutes = 40                       // ← tu sa mení denný limit
+    static let baseMinutes = 40      // ← základný denný limit
+    static let bonusMinutes = 5      // ← koľko pridá jeden vyriešený príklad
+    static let maxBonuses = 2        // ← koľkokrát za deň
+
     private let defaults = UserDefaults.standard
     private var timer: Timer?
     private var lastState: Bool?
     var onChange: ((Bool) -> Void)?
+    var onTick: (() -> Void)?
 
-    private var todayKey: String {
+    private var today: String {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
-        return "usage-" + f.string(from: Date())
+        return f.string(from: Date())
     }
-    var usedSeconds: Int { defaults.integer(forKey: todayKey) }
-    var limitReached: Bool { usedSeconds >= Self.limitMinutes * 60 }
+    var usedSeconds: Int { defaults.integer(forKey: "usage-" + today) }
+    var bonusesToday: Int { defaults.integer(forKey: "bonus-" + today) }
+    var limitSeconds: Int { (Self.baseMinutes + Self.bonusMinutes * bonusesToday) * 60 }
+    var limitReached: Bool { usedSeconds >= limitSeconds }
+    var remainingMinutes: Int {
+        let left = max(0, limitSeconds - usedSeconds)
+        return Int((Double(left) / 60).rounded(.up))
+    }
 
     func start() {
         timer?.invalidate()
@@ -52,8 +387,14 @@ final class UsageTracker {
         timer = nil
     }
 
+    func addBonus() {
+        guard bonusesToday < Self.maxBonuses else { return }
+        defaults.set(bonusesToday + 1, forKey: "bonus-" + today)
+        report()
+    }
+
     private func tick(_ seconds: Int) {
-        defaults.set(usedSeconds + seconds, forKey: todayKey)
+        defaults.set(usedSeconds + seconds, forKey: "usage-" + today)
         report()
     }
 
@@ -64,16 +405,45 @@ final class UsageTracker {
             lastState = now
             onChange?(now)
         }
+        onTick?()
     }
 }
+
+// Slabý odkaz, aby sa správy z webu a model navzájom nedržali v pamäti
+final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WebModel?
+    init(_ target: WebModel) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.receive(message)
+    }
+}
+
+// MARK: - Web a logika
 
 final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     static let home = URL(string: "https://www.instagram.com/")!
     static let inbox = URL(string: "https://www.instagram.com/direct/inbox/")!
+    static let search = URL(string: "https://www.instagram.com/explore/")!
 
     let webView: WKWebView
     private let usage = UsageTracker()
     private let mainScript: String
+    private var urlObservation: NSKeyValueObservation?
+    private var profilePath: String? = UserDefaults.standard.string(forKey: "profilePath")
+
+    @Published var currentTab: AppTab? = .home
+    @Published var keyboardVisible = false
+    @Published var remainingMinutes = UsageTracker.baseMinutes
+    @Published var usedMinutes = 0
+    @Published var limitMinutes = UsageTracker.baseMinutes
+    @Published var limitReached = false
+    @Published var bonusesToday = 0
+
+    var progress: CGFloat {
+        guard limitMinutes > 0 else { return 1 }
+        return min(1, CGFloat(usedMinutes) / CGFloat(limitMinutes))
+    }
+    var canAddBonus: Bool { bonusesToday < UsageTracker.maxBonuses }
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -96,6 +466,8 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
 
+        controller.add(WeakMessageHandler(self), name: "igclean")
+
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true   // potiahnutie z okraja = späť
@@ -109,16 +481,28 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         refresh.addTarget(self, action: #selector(pullToRefresh(_:)), for: .valueChanged)
         webView.scrollView.refreshControl = refresh
 
+        urlObservation = webView.observe(\.url, options: [.new]) { [weak self] wv, _ in
+            let url = wv.url
+            DispatchQueue.main.async { self?.updateTab(for: url) }
+        }
+
         webView.load(URLRequest(url: Self.home))
 
         // limit: počítame čas len keď je apka na obrazovke
         usage.onChange = { [weak self] reached in self?.applyLimit(reached) }
+        usage.onTick = { [weak self] in self?.refreshStats() }
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.usage.start()
         }
         nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.usage.stop()
+        }
+        nc.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.keyboardVisible = true
+        }
+        nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.keyboardVisible = false
         }
         usage.start()
     }
@@ -136,6 +520,64 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         // pre stránku, ktorá je práve otvorená
         let js = "window.__igcleanLimit = \(reached ? "true" : "false"); window.dispatchEvent(new Event('igclean-limit'));"
         webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    private func refreshStats() {
+        usedMinutes = usage.usedSeconds / 60
+        limitMinutes = usage.limitSeconds / 60
+        remainingMinutes = usage.remainingMinutes
+        limitReached = usage.limitReached
+        bonusesToday = usage.bonusesToday
+    }
+
+    func addBonus() {
+        usage.addBonus()
+        refreshStats()
+    }
+
+    // MARK: Lišta
+
+    func go(_ tab: AppTab) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        let js = "window.__igcleanGo ? window.__igcleanGo('\(tab.rawValue)') : false"
+        webView.evaluateJavaScript(js) { [weak self] result, _ in
+            guard let self = self else { return }
+            if (result as? Bool) != true {
+                self.webView.load(URLRequest(url: self.fallbackURL(tab)))
+            }
+        }
+    }
+
+    private func fallbackURL(_ tab: AppTab) -> URL {
+        switch tab {
+        case .home: return Self.home
+        case .search: return Self.search
+        case .messages: return Self.inbox
+        case .profile: return URL(string: "https://www.instagram.com" + (profilePath ?? "/")) ?? Self.home
+        }
+    }
+
+    private func updateTab(for url: URL?) {
+        var path = url?.path ?? "/"
+        if !path.hasSuffix("/") { path += "/" }
+        if path == "/" {
+            currentTab = .home
+        } else if path.hasPrefix("/explore") {
+            currentTab = .search
+        } else if path.hasPrefix("/direct") {
+            currentTab = .messages
+        } else if let prof = profilePath, path.lowercased() == prof.lowercased() {
+            currentTab = .profile
+        } else {
+            currentTab = nil
+        }
+    }
+
+    func receive(_ message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let prof = body["profil"] as? String else { return }
+        profilePath = prof
+        UserDefaults.standard.set(prof, forKey: "profilePath")
+        updateTab(for: webView.url)
     }
 
     @objc private func pullToRefresh(_ sender: UIRefreshControl) {
