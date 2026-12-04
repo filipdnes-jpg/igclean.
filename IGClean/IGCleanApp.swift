@@ -25,11 +25,55 @@ struct WebContainer: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
+// ===== Denný limit používania =====
+final class UsageTracker {
+    static let limitMinutes = 40                       // ← tu sa mení denný limit
+    private let defaults = UserDefaults.standard
+    private var timer: Timer?
+    private var lastState: Bool?
+    var onChange: ((Bool) -> Void)?
+
+    private var todayKey: String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return "usage-" + f.string(from: Date())
+    }
+    var usedSeconds: Int { defaults.integer(forKey: todayKey) }
+    var limitReached: Bool { usedSeconds >= Self.limitMinutes * 60 }
+
+    func start() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.tick(5) }
+        report()
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func tick(_ seconds: Int) {
+        defaults.set(usedSeconds + seconds, forKey: todayKey)
+        report()
+    }
+
+    // ohlási zmenu stavu (aj prechod cez polnoc, keď sa limit znova uvoľní)
+    func report() {
+        let now = limitReached
+        if now != lastState {
+            lastState = now
+            onChange?(now)
+        }
+    }
+}
+
 final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     static let home = URL(string: "https://www.instagram.com/")!
     static let inbox = URL(string: "https://www.instagram.com/direct/inbox/")!
 
     let webView: WKWebView
+    private let usage = UsageTracker()
+    private let mainScript: String
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -39,11 +83,14 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         // aby sa Instagram správal ako v Safari na iPhone
         config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
 
-        let controller = WKUserContentController()
+        var script = ""
         if let path = Bundle.main.path(forResource: "inject", ofType: "js"),
            let js = try? String(contentsOfFile: path, encoding: .utf8) {
-            controller.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            script = js
         }
+        mainScript = script
+        let controller = WKUserContentController()
+        Self.installScripts(controller, script: script, limit: UsageTracker().limitReached)
         config.userContentController = controller
 
         webView = WKWebView(frame: .zero, configuration: config)
@@ -55,6 +102,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
+        webView.underPageBackgroundColor = .black
 
         let refresh = UIRefreshControl()
         refresh.tintColor = .white
@@ -62,6 +110,32 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         webView.scrollView.refreshControl = refresh
 
         webView.load(URLRequest(url: Self.home))
+
+        // limit: počítame čas len keď je apka na obrazovke
+        usage.onChange = { [weak self] reached in self?.applyLimit(reached) }
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.usage.start()
+        }
+        nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.usage.stop()
+        }
+        usage.start()
+    }
+
+    private static func installScripts(_ controller: WKUserContentController, script: String, limit: Bool) {
+        controller.removeAllUserScripts()
+        let flag = "window.__igcleanLimit = \(limit ? "true" : "false");"
+        controller.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    private func applyLimit(_ reached: Bool) {
+        // pre ďalšie načítané stránky
+        Self.installScripts(webView.configuration.userContentController, script: mainScript, limit: reached)
+        // pre stránku, ktorá je práve otvorená
+        let js = "window.__igcleanLimit = \(reached ? "true" : "false"); window.dispatchEvent(new Event('igclean-limit'));"
+        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     @objc private func pullToRefresh(_ sender: UIRefreshControl) {

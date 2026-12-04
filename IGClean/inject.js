@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      1.3
+// @version      1.4
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -20,7 +20,12 @@
     povolPoslaneReels: true,    // reel, ktorý ti niekto pošle v správe, sa ešte otvorí
     ukazOznamenie: false,       // true = po načítaní na 2 s ukáže "IG bez Reels ✓"
     profilAkoVApke: true,       // čísla na profile (príspevky, sledovatelia...) ako v apke
+    skryPostyVoVyhladavani: true, // vo vyhľadávaní ostane len vyhľadávacie pole, bez mriežky príspevkov
   };
+
+  // Denný limit: apka IGClean nastaví window.__igcleanLimit = true, keď je 40 minút minutých.
+  // Potom zmizne feed na domovskej stránke (príspevky). Stories, správy, vyhľadávanie a profil ostanú.
+  function limitVycerpany() { return window.__igcleanLimit === true; }
   const KAM_PRESMEROVAT = '/direct/inbox/';
 
   // ===== Presmerovanie zo zakázaných stránok =====
@@ -34,6 +39,22 @@
   function skontrolujAdresu() {
     if (jeZakazana(location.pathname)) location.replace(KAM_PRESMEROVAT);
   }
+
+  // ===== Čierne pozadie hneď od začiatku (aby pri prechode medzi stránkami nebliklo bielou) =====
+  const zakladneCss = `
+    html, body { background-color: #000 !important; }
+    html.igclean-limit main article { display: none !important; }
+  `;
+  function vlozZakladneCss() {
+    if (document.getElementById('igclean-zaklad')) return;
+    const koren = document.head || document.documentElement;
+    if (!koren) return;
+    const st = document.createElement('style');
+    st.id = 'igclean-zaklad';
+    st.textContent = zakladneCss;
+    koren.appendChild(st);
+  }
+  vlozZakladneCss();
 
   skontrolujAdresu();
   setInterval(skontrolujAdresu, 250);
@@ -66,8 +87,54 @@
     }
   }
 
+  // ===== Limit: feed preč, ostane oznam =====
+  function uplatniLimit() {
+    const zapnuty = limitVycerpany();
+    document.documentElement.classList.toggle('igclean-limit', zapnuty);
+    const naDomove = location.pathname === '/';
+    let oznam = document.getElementById('igclean-oznam');
+    if (zapnuty && naDomove) {
+      const main = document.querySelector('main');
+      if (main && !oznam) {
+        oznam = document.createElement('div');
+        oznam.id = 'igclean-oznam';
+        oznam.style.cssText = 'margin:24px 16px;padding:16px;border-radius:14px;background:#1c1c1e;color:#f5f5f5;font:15px/1.4 -apple-system,sans-serif;text-align:center';
+        oznam.innerHTML = '<div style="font-weight:600;font-size:17px;margin-bottom:6px">Dnešných 40 minút je minutých</div>Feed je vypnutý do polnoci. Stories, správy, vyhľadávanie a profil fungujú ďalej.';
+        main.appendChild(oznam);
+      }
+    } else if (oznam) {
+      oznam.remove();
+    }
+  }
+  window.addEventListener('igclean-limit', () => uplatniLimit());
+
+  // ===== Vyhľadávanie bez mriežky príspevkov =====
+  function jePrispevok(cesta) { return cesta.startsWith('/p/') || cesta.startsWith('/reel/') || cesta.startsWith('/tv/'); }
+
+  function skryMriezku() {
+    if (!NASTAVENIA.skryPostyVoVyhladavani || !location.pathname.startsWith('/explore')) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    main.querySelectorAll('a[href]').forEach((a) => {
+      if (!jePrispevok(cestaOdkazu(a))) return;
+      // vystúpime k najväčšiemu bloku, v ktorom sú už len príspevky (nie vyhľadávacie pole ani ľudia)
+      let el = a;
+      while (el.parentElement && el.parentElement !== main) {
+        const p = el.parentElement;
+        if (p.querySelector('input, textarea, [role="search"]')) break;
+        const vsetkoPrispevky = Array.from(p.querySelectorAll('a[href]')).every((x) => jePrispevok(cestaOdkazu(x)));
+        if (!vsetkoPrispevky) break;
+        el = p;
+      }
+      skry(el);
+    });
+  }
+
   function prejdiStranku() {
+    vlozZakladneCss();
     odstranBanner();
+    uplatniLimit();
+    skryMriezku();
     upravProfil();
     // 1) odkazy na /reels/ a /explore/
     document.querySelectorAll('a[href]').forEach((a) => {
@@ -114,8 +181,14 @@
     return null;
   }
 
+  const neprofilove = ['direct', 'explore', 'accounts', 'reels', 'reel', 'p', 'stories', 'tv', 'about', 'legal'];
+  function jeProfil() {
+    const casti = location.pathname.split('/').filter(Boolean);
+    return casti.length === 1 && !neprofilove.includes(casti[0]);
+  }
+
   function upravProfil() {
-    if (!NASTAVENIA.profilAkoVApke) return;
+    if (!NASTAVENIA.profilAkoVApke || !jeProfil()) return;
     const statistiky = Array.from(document.querySelectorAll('header span')).filter((s) =>
       reStat.test(s.textContent) && /\d/.test(s.textContent) && s.textContent.length < 40 &&
       !Array.from(s.children).some((c) => reStat.test(c.textContent)));
