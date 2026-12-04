@@ -167,7 +167,8 @@
 
   // apka volá pri ťuknutí na svoju lištu: prejde na stránku bez nového načítania
   window.__igcleanGo = function (kam) {
-    const ciele = { home: '/', search: '/explore/', messages: '/direct/inbox/', profile: profilCesta() };
+    const prof = profilCesta();
+    const ciele = { home: '/', search: '/explore/', messages: '/direct/inbox/', profile: prof, saved: prof ? prof + 'saved/' : null };
     const ciel = ciele[kam];
     if (!ciel) return false;
     if (location.pathname === ciel) { window.scrollTo({ top: 0, behavior: 'smooth' }); return true; }

@@ -19,7 +19,7 @@ struct IGCleanApp: App {
 // MARK: - Záložky vlastnej spodnej lišty
 
 enum AppTab: String, CaseIterable {
-    case home, search, messages, profile
+    case home, messages, search, profile
 
     var title: String {
         switch self {
@@ -68,7 +68,7 @@ struct RootView: View {
                 }
             }
             if !model.keyboardVisible {
-                TabBar(current: model.currentTab) { tab in model.go(tab) }
+                TabBar(current: model.currentTab, onSelect: { tab in model.go(tab) }, onSaved: { model.openSaved() })
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
                     .padding(.bottom, 2)
@@ -104,6 +104,7 @@ struct PressStyle: ButtonStyle {
 struct TabBar: View {
     let current: AppTab?
     let onSelect: (AppTab) -> Void
+    let onSaved: () -> Void
     @Namespace private var ns
 
     var body: some View {
@@ -111,6 +112,11 @@ struct TabBar: View {
             ForEach(AppTab.allCases, id: \.self) { tab in
                 Button { onSelect(tab) } label: { item(tab, active: tab == current) }
                     .buttonStyle(PressStyle())
+                    .contextMenu {
+                        if tab == .profile {
+                            Button { onSaved() } label: { Label("Uložené", systemImage: "bookmark") }
+                        }
+                    }
                     .accessibilityLabel(tab.title)
                     .accessibilityAddTraits(tab == current ? .isSelected : [])
             }
@@ -176,8 +182,39 @@ struct TimerPill: View {
 struct MathProblem {
     let text: String
     let answer: Int
+    var isEquation = false
 
-    static func random() -> MathProblem {
+    // level 0 = obyčajný príklad, level 1 = rovnica (ťažšie)
+    static func random(level: Int) -> MathProblem {
+        level >= 1 ? equation() : arithmetic()
+    }
+
+    private static func xTerm(_ k: Int) -> String { k == 1 ? "x" : "\(k)x" }
+
+    static func equation() -> MathProblem {
+        switch Int.random(in: 0...2) {
+        case 0:
+            let x = Int.random(in: 3...15)
+            let a = Int.random(in: 3...9)
+            let b = Int.random(in: 5...40)
+            return MathProblem(text: "\(a)x + \(b) = \(a * x + b)", answer: x, isEquation: true)
+        case 1:
+            let x = Int.random(in: 3...12)
+            let a = Int.random(in: 5...9)
+            let c = Int.random(in: 1...(a - 2))
+            let k = (a - c) * x
+            let b = Int.random(in: 3...(k - 3))
+            let d = k - b
+            return MathProblem(text: "\(a)x − \(b) = \(xTerm(c)) + \(d)", answer: x, isEquation: true)
+        default:
+            let x = Int.random(in: 2...10)
+            let a = Int.random(in: 3...8)
+            let b = Int.random(in: 2...9)
+            return MathProblem(text: "\(a)(x + \(b)) = \(a * (x + b))", answer: x, isEquation: true)
+        }
+    }
+
+    static func arithmetic() -> MathProblem {
         switch Int.random(in: 0...2) {
         case 0:
             let a = Int.random(in: 12...29)
@@ -274,7 +311,9 @@ struct LimitSheet: View {
             .buttonBorderShape(.capsule)
             .disabled(!model.canAddBonus)
             Text(model.canAddBonus
-                 ? "Vyrieš príklad a pridaj si 5 minút. Dnes ešte \(UsageTracker.maxBonuses - model.bonusesToday)×."
+                 ? (model.bonusesToday == 0
+                    ? "Vyrieš príklad a pridaj si 5 minút. Dnes ešte 2×."
+                    : "Druhý raz to bude rovnica. Dnes ešte 1×.")
                  : "Dnes si už pridal \(UsageTracker.maxBonuses)×. Zajtra znova.")
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
@@ -284,13 +323,18 @@ struct LimitSheet: View {
 
     private func solveView(_ p: MathProblem) -> some View {
         VStack(spacing: 16) {
-            Text("Vyrieš príklad")
+            Text(p.isEquation ? "Vyrieš rovnicu" : "Vyrieš príklad")
                 .font(.system(size: 22, weight: .bold))
-            Text("\(p.text) = ?")
+            Text(p.isEquation ? p.text : "\(p.text) = ?")
                 .font(.system(size: 36, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .modifier(Shake(amount: shake))
-            TextField("Výsledok", text: $answer)
+            if p.isEquation {
+                Text("x = ?")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+            TextField(p.isEquation ? "x" : "Výsledok", text: $answer)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .font(.system(size: 28, weight: .semibold, design: .rounded))
@@ -324,7 +368,7 @@ struct LimitSheet: View {
     }
 
     private func startProblem() {
-        problem = MathProblem.random()
+        problem = MathProblem.random(level: model.bonusesToday)
         answer = ""
         wrong = false
         justAdded = false
@@ -374,6 +418,14 @@ final class UsageTracker {
     var remainingMinutes: Int {
         let left = max(0, limitSeconds - usedSeconds)
         return Int((Double(left) / 60).rounded(.up))
+    }
+
+    // jednorazový reset bonusov pri novej verzii apky
+    func resetBonusesOnce(tag: String) {
+        let key = "bonusReset-" + tag
+        guard !defaults.bool(forKey: key) else { return }
+        defaults.set(0, forKey: "bonus-" + today)
+        defaults.set(true, forKey: key)
     }
 
     func start() {
@@ -460,7 +512,9 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         }
         mainScript = script
         let controller = WKUserContentController()
-        Self.installScripts(controller, script: script, limit: UsageTracker().limitReached)
+        let initialTracker = UsageTracker()
+        initialTracker.resetBonusesOnce(tag: "v8")
+        Self.installScripts(controller, script: script, limit: initialTracker.limitReached)
         config.userContentController = controller
 
         webView = WKWebView(frame: .zero, configuration: config)
@@ -539,11 +593,24 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     func go(_ tab: AppTab) {
         UISelectionFeedbackGenerator().selectionChanged()
+        currentTab = tab          // zvýrazni hneď, nečakaj na načítanie stránky
         let js = "window.__igcleanGo ? window.__igcleanGo('\(tab.rawValue)') : false"
         webView.evaluateJavaScript(js) { [weak self] result, _ in
             guard let self = self else { return }
             if (result as? Bool) != true {
                 self.webView.load(URLRequest(url: self.fallbackURL(tab)))
+            }
+        }
+    }
+
+    func openSaved() {
+        currentTab = .profile
+        let js = "window.__igcleanGo ? window.__igcleanGo('saved') : false"
+        webView.evaluateJavaScript(js) { [weak self] result, _ in
+            guard let self = self else { return }
+            if (result as? Bool) != true, let prof = self.profilePath,
+               let url = URL(string: "https://www.instagram.com" + prof + "saved/") {
+                self.webView.load(URLRequest(url: url))
             }
         }
     }
@@ -566,7 +633,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             currentTab = .search
         } else if path.hasPrefix("/direct") {
             currentTab = .messages
-        } else if let prof = profilePath, path.lowercased() == prof.lowercased() {
+        } else if let prof = profilePath, path.lowercased().hasPrefix(prof.lowercased()) {
             currentTab = .profile
         } else {
             currentTab = nil
