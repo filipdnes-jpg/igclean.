@@ -44,6 +44,7 @@
   const zakladneCss = `
     html, body { background-color: #000 !important; }
     html.igclean-limit main article { display: none !important; }
+    a:focus, button:focus, [role="button"]:focus, [role="link"]:focus { outline: none !important; box-shadow: none !important; }
   `;
   function vlozZakladneCss() {
     if (document.getElementById('igclean-zaklad')) return;
@@ -260,7 +261,8 @@
     statistiky.forEach((s) => { kontajner = spolocnyPredok(kontajner, s); });
     if (!kontajner) return;
     nastav(kontajner, { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'nowrap',
-      'justify-content': 'space-around', 'align-items': 'flex-start', width: '100%' });
+      'justify-content': 'space-between', 'align-items': 'flex-start', width: '100%',
+      'max-width': '100%', 'box-sizing': 'border-box', 'padding-right': '16px', 'margin': '0' });
 
     const polozky = new Set();
     statistiky.forEach((s) => {
@@ -275,7 +277,7 @@
     // rodičia s pevnou výškou by spodný riadok (popisy) orezali
     for (let p = kontajner; p && p.tagName !== 'HEADER'; p = p.parentElement) {
       if (getComputedStyle(p).overflow !== 'visible') nastav(p, { height: 'auto' });
-      nastav(p, { overflow: 'visible', 'max-height': 'none' });
+      nastav(p, { overflow: 'visible', 'max-height': 'none', 'min-width': '0', 'max-width': '100%', 'box-sizing': 'border-box' });
     }
     for (let p = statistiky[0]; p && p !== kontajner; p = p.parentElement) nastav(p, { height: 'auto' });
   }
