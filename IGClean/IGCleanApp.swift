@@ -56,9 +56,13 @@ struct RootView: View {
     @State private var showLimitSheet = false
 
     var body: some View {
-        VStack(spacing: 0) {
+        // Lišta je sklo nad Instagramom. Len v otvorenom chate je pod obsahom,
+        // aby nezakrývala pole na písanie správy.
+        let glass = model.barOverContent && !model.keyboardVisible
+        ZStack(alignment: .bottom) {
             ZStack(alignment: .top) {
                 WebContainer(webView: model.webView)
+                    .ignoresSafeArea(.container, edges: glass ? .bottom : [])
                 if model.currentTab == .home && !model.keyboardVisible {
                     TimerPill(remaining: model.remainingMinutes, reached: model.limitReached) {
                         showLimitSheet = true
@@ -67,10 +71,10 @@ struct RootView: View {
                     .transition(.opacity)
                 }
             }
+            .padding(.bottom, (glass || model.keyboardVisible) ? 0 : WebModel.barHeight)
             if !model.keyboardVisible {
                 TabBar(current: model.currentTab, onSelect: { tab in model.go(tab) }, onSaved: { model.openSaved() })
                     .padding(.horizontal, 16)
-                    .padding(.top, 6)
                     .padding(.bottom, 2)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -483,7 +487,12 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     private var urlObservation: NSKeyValueObservation?
     private var profilePath: String? = UserDefaults.standard.string(forKey: "profilePath")
 
+    static let barHeight: CGFloat = 70
+
     @Published var currentTab: AppTab? = .home
+    @Published var barOverContent = true {
+        didSet { updateInsets() }
+    }
     @Published var keyboardVisible = false
     @Published var remainingMinutes = UsageTracker.baseMinutes
     @Published var usedMinutes = 0
@@ -529,6 +538,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
         webView.underPageBackgroundColor = .black
+        updateInsets()
 
         let refresh = UIRefreshControl()
         refresh.tintColor = .white
@@ -624,9 +634,18 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         }
     }
 
+    // obsah sa dá doscrollovať až nad sklenenú lištu
+    private func updateInsets() {
+        let bottom: CGFloat = barOverContent ? Self.barHeight : 0   // spodný okraj iPhonu pridá WebKit sám
+        webView.scrollView.contentInset.bottom = bottom
+        webView.scrollView.verticalScrollIndicatorInsets.bottom = bottom
+    }
+
     private func updateTab(for url: URL?) {
         var path = url?.path ?? "/"
         if !path.hasSuffix("/") { path += "/" }
+        let inThread = path.hasPrefix("/direct/t/")
+        if barOverContent == inThread { barOverContent = !inThread }
         if path == "/" {
             currentTab = .home
         } else if path.hasPrefix("/explore") {
