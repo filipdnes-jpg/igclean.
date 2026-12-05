@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.0
+// @version      2.1
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -212,7 +212,7 @@
 
   function uplatniChat() {
     const html = document.documentElement;
-    const zapnuty = window.__igcleanAppleChat === true;
+    const zapnuty = window.__igcleanChat === 'glass';
     const vChate = location.pathname.startsWith('/direct/');
     html.classList.toggle('igclean-applechat', zapnuty);
     html.classList.toggle('igclean-direct', vChate);
@@ -294,7 +294,7 @@
     const html = document.documentElement;
     const chatBol = html.classList.contains('igclean-applechat');
     uplatniChat();
-    if (chatBol && window.__igcleanAppleChat !== true) { zrusChat(); if (window.__igcleanApple !== true) zrusZjednotenie(); }
+    if (chatBol && window.__igcleanChat !== 'glass') { zrusChat(); if (window.__igcleanApple !== true) zrusZjednotenie(); }
     const apple = window.__igcleanApple === true;
     const bolo = html.classList.contains('igclean-apple');
     html.classList.toggle('igclean-apple', apple);
@@ -302,7 +302,7 @@
     if (apple) { zjednotKarty(); upravMriezku(); }
     else if (bolo) { zrusZjednotenie(); zrusMriezku(); }
   }
-  window.addEventListener('igclean-theme', () => uplatniTemu());
+  window.addEventListener('igclean-theme', () => { uplatniTemu(); uplatniSexo(); });
 
   // ===== Zvuk na videách: vlastné tlačidlo, keď ho Instagram neukáže =====
   let zvukZapnuty = false;
@@ -395,6 +395,381 @@
       obal.appendChild(b);
     });
     obnovTlacidlaZvuku();
+  }
+
+  // =====================================================================
+  // ===== Chat štýl „Sexo“: chaty ako stĺpec veľkých profiloviek =========
+  // Vlastná obrazovka nad zoznamom správ Instagramu. Údaje (mená, správy,
+  // fotky, poznámky) čítame zo skrytého pôvodného zoznamu a ťuknutie
+  // klikne na pôvodný riadok, takže chat sa otvorí normálne.
+  // =====================================================================
+  const SEXO_CSS = `
+    #igclean-sexo { position: fixed; inset: 0; z-index: 2147483000; display: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      background: #f3f1ee; color: #111; transition: background 300ms ease, color 300ms ease;
+      -webkit-user-select: none; user-select: none; }
+    #igclean-sexo.tmave { background: #060607; color: #f5f5f5; }
+    html.igclean-sexo-inbox:not(.igclean-sexo-skryte) #igclean-sexo { display: block; }
+    #igclean-sexo * { box-sizing: border-box; }
+    #igclean-sexo .s-mono { font-family: "Space Mono", ui-monospace, monospace; }
+    #igclean-sexo .s-scroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    #igclean-sexo .s-scroll::-webkit-scrollbar { display: none; }
+    #igclean-sexo .s-row { display: flex; align-items: center; gap: 14px; height: 158px; padding-right: 18px; }
+    #igclean-sexo .s-ava { flex: none; width: 114px; height: 114px; border-radius: 50%; overflow: hidden; background: #8e8e93;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.06); will-change: width, height, border-radius; }
+    #igclean-sexo.tmave .s-ava { box-shadow: 0 8px 22px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.12); }
+    #igclean-sexo .s-ava img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    #igclean-sexo .s-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 9.5px; line-height: 1.35;
+      letter-spacing: 0.02em; overflow: hidden; }
+    #igclean-sexo .s-txt b { font-weight: 700; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #igclean-sexo .s-txt span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    #igclean-sexo .s-txt i { font-style: normal; font-weight: 700; opacity: 0.55; }
+    #igclean-sexo .s-txt i.nove { color: #0a84ff; opacity: 1; }
+    #igclean-sexo .s-date { position: absolute; top: 18px; left: 26px; display: flex; flex-direction: column; gap: 2px; font-size: 11px;
+      font-weight: 700; line-height: 1.35; letter-spacing: 0.04em; pointer-events: none; }
+    #igclean-sexo .s-focus { position: absolute; left: 18px; top: 46%; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+    #igclean-sexo .s-focus .t { font-family: Silkscreen, "Space Mono", monospace; font-size: 17px; }
+    #igclean-sexo .s-focus .n { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: #0a84ff; }
+    #igclean-sexo .s-pill { position: absolute; top: 10px; right: 18px; width: 70px; padding: 9px 0; border-radius: 36px; background: #0e0e0f;
+      color: #fff; display: flex; flex-direction: column; align-items: center; gap: 7px; box-shadow: 0 10px 26px rgba(0,0,0,0.3); }
+    #igclean-sexo.tmave .s-pill { background: #fff; color: #000; }
+    #igclean-sexo .s-me { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; background: #8a6f5a; }
+    #igclean-sexo .s-me img { width: 100%; height: 100%; object-fit: cover; }
+    #igclean-sexo .s-pill small { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; }
+    #igclean-sexo button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+    #igclean-sexo .s-menubtn { width: 52px; height: 52px; border-radius: 50%; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; }
+    #igclean-sexo.tmave .s-menubtn { background: #000; color: #fff; }
+    #igclean-sexo .tap { transition: transform 120ms ease-out; }
+    #igclean-sexo .tap:active { transform: scale(0.94); }
+    #igclean-sexo .s-scrim { position: absolute; inset: 0; background: rgba(0,0,0,0.18); display: none; }
+    #igclean-sexo .s-menu { position: absolute; top: 10px; right: 96px; width: 232px; padding: 6px; border-radius: 22px; display: none; flex-direction: column;
+      background: rgba(255,255,255,0.78); -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%);
+      border: 1px solid rgba(0,0,0,0.08); box-shadow: 0 18px 40px rgba(0,0,0,0.28); transform-origin: top right; animation: s-pop 260ms cubic-bezier(.2,.9,.3,1); }
+    #igclean-sexo.tmave .s-menu { background: rgba(40,40,44,0.78); border-color: rgba(255,255,255,0.12); }
+    #igclean-sexo.menu-otvorene .s-menu { display: flex; }
+    #igclean-sexo.menu-otvorene .s-scrim { display: block; }
+    #igclean-sexo .s-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border-radius: 14px; font-size: 15px; font-weight: 500; text-align: left; }
+    #igclean-sexo .s-item:active { background: rgba(127,127,127,0.15); }
+    #igclean-sexo .s-div { height: 1px; margin: 4px 10px; background: rgba(127,127,127,0.25); }
+    #igclean-sexo .s-switch { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; background: rgba(120,120,128,0.32); transition: background 200ms ease; }
+    #igclean-sexo .s-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.25); transition: left 220ms cubic-bezier(.2,.9,.3,1); }
+    #igclean-sexo.tmave .s-switch { background: #30d158; }
+    #igclean-sexo.tmave .s-switch::after { left: 20px; }
+    #igclean-sexo .s-notes { position: absolute; inset: 0; overflow-y: auto; padding: 18px 0 140px; display: none; background: inherit;
+      animation: s-slide 340ms cubic-bezier(.2,.9,.3,1); }
+    #igclean-sexo.poznamky .s-notes { display: block; }
+    #igclean-sexo .s-notes h1 { margin: 0; padding: 14px 20px 18px; font-size: 32px; line-height: 1.05; font-weight: 700; letter-spacing: -0.02em; }
+    #igclean-sexo .s-back { width: 40px; height: 40px; border-radius: 50%; background: #0e0e0f; color: #fff; display: flex; align-items: center; justify-content: center; }
+    #igclean-sexo.tmave .s-back { background: #fff; color: #000; }
+    #igclean-sexo .s-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 16px; }
+    #igclean-sexo .s-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 10px; border-radius: 24px; background: #fff;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.06); min-width: 0; }
+    #igclean-sexo.tmave .s-card { background: #161618; box-shadow: 0 6px 18px rgba(0,0,0,0.35); }
+    #igclean-sexo .s-card .bub { max-width: 100%; padding: 7px 11px; border-radius: 16px; font-size: 12px; line-height: 1.3; text-align: center;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #f1efec; }
+    #igclean-sexo.tmave .s-card .bub { background: #2c2c2e; }
+    #igclean-sexo .s-card .bub.hudba { color: #0a84ff; }
+    #igclean-sexo .s-card .ava { width: 64px; height: 64px; border-radius: 50%; overflow: hidden; background: #8e8e93; }
+    #igclean-sexo .s-card .ava img { width: 100%; height: 100%; object-fit: cover; }
+    #igclean-sexo .s-card .meno { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #igclean-sexo .s-prazdne { padding: 40px 24px; text-align: center; font-size: 14px; opacity: 0.6; }
+    @keyframes s-pop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+    @keyframes s-slide { from { transform: translateX(100%); } to { transform: translateX(0); } }
+    @media (prefers-reduced-motion: reduce) { #igclean-sexo .s-menu, #igclean-sexo .s-notes { animation: none; } }
+    /* svetlý režim v otvorenom chate: Instagram prefarbíme na svetlo, fotky ostanú normálne */
+    html.igclean-sexo-svetle.igclean-thread { filter: invert(1) hue-rotate(180deg); }
+    html.igclean-sexo-svetle.igclean-thread img, html.igclean-sexo-svetle.igclean-thread video,
+    html.igclean-sexo-svetle.igclean-thread [style*="background-image"] { filter: invert(1) hue-rotate(180deg); }
+  `;
+
+  const IKONY = {
+    menu: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg>',
+    hudba: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
+    hladat: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
+    nova: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+    skupina: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 11-3.5 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c3 0 5 1.5 5.5 4"/></svg>',
+    ziadosti: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg>',
+    mesiac: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
+    spat: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>'
+  };
+
+  let sexo = null;              // naša obrazovka
+  let sexoRiadkyData = [];      // aktuálne chaty (s odkazom na pôvodný riadok)
+  let sexoPodpis = '';
+  let sexoFokus = 0;
+
+  function sexoTmave() {
+    try { return localStorage.getItem('igclean-sexo-tmave') !== '0'; } catch (e) { return true; }
+  }
+
+  function el(tag, cls, html) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    return e;
+  }
+
+  function textPlain(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function leafTexty(root) {
+    return Array.from(root.querySelectorAll('span, div')).filter((s) => s.children.length === 0)
+      .map((s) => s.textContent.trim()).filter((t) => t && t !== '·');
+  }
+
+  // chaty zo skrytého zoznamu Instagramu
+  function sexoNacitajChaty() {
+    const out = [];
+    const videne = new Set();
+    document.querySelectorAll('a[href^="/direct/t/"], div[role="button"], [role="listitem"]').forEach((riadok) => {
+      if (riadok.closest('#igclean-sexo')) return;
+      const img = riadok.querySelector('img');
+      if (!img) return;
+      const r = riadok.getBoundingClientRect();
+      if (r.height < 50 || r.height > 120 || r.width < innerWidth * 0.7) return;
+      const texty = leafTexty(riadok);
+      if (!texty.length) return;
+      const meno = texty[0];
+      if (videne.has(meno)) return;
+      videne.add(meno);
+      const zvysok = texty.slice(1);
+      let cas = '';
+      if (zvysok.length && zvysok[zvysok.length - 1].length <= 8) cas = zvysok.pop();
+      const sprava = zvysok.join(' ');
+      const neprecitane = Array.from(riadok.querySelectorAll('span')).some((s) =>
+        s.children.length === 0 && s.textContent.trim() && s.textContent.trim() !== meno &&
+        parseInt(getComputedStyle(s).fontWeight, 10) >= 600);
+      out.push({ riadok, meno, sprava, cas, foto: img.currentSrc || img.src, neprecitane });
+    });
+    return out;
+  }
+
+  // poznámky: vodorovný pás nad chatmi
+  function sexoNacitajPoznamky() {
+    const pas = Array.from(document.querySelectorAll('div, ul')).find((e) => {
+      if (e.closest('#igclean-sexo')) return false;
+      const cs = getComputedStyle(e);
+      return (cs.overflowX === 'auto' || cs.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 10 &&
+        e.querySelectorAll('img').length >= 2;
+    });
+    if (!pas) return [];
+    const out = [];
+    const videne = new Set();
+    pas.querySelectorAll('img').forEach((img) => {
+      const polozka = img.closest('[role="button"], a, li') || img.parentElement;
+      if (!polozka || videne.has(polozka)) return;
+      videne.add(polozka);
+      const texty = leafTexty(polozka);
+      const meno = texty.length ? texty[texty.length - 1] : '';
+      const text = texty.slice(0, -1).join(' ');
+      out.push({ polozka, meno, text, foto: img.currentSrc || img.src, hudba: /♫|♪|–|-/.test(text) && polozka.querySelector('svg') != null });
+    });
+    return out;
+  }
+
+  function sexoMojaFotka() {
+    const prof = profilCesta();
+    if (!prof) return '';
+    const a = Array.from(document.querySelectorAll('a[href]')).find((x) => cestaOdkazu(x) === prof && x.querySelector('img'));
+    return a ? (a.querySelector('img').currentSrc || a.querySelector('img').src) : '';
+  }
+
+  function sexoPrejdi(cesta) {
+    const a = Array.from(document.querySelectorAll('a[href]')).find((x) => cestaOdkazu(x) === cesta);
+    if (a) a.click(); else location.assign(cesta);
+  }
+
+  function sexoVytvor() {
+    if (sexo || !document.body) return;
+    if (!document.getElementById('igclean-sexo-css')) {
+      const st = el('style'); st.id = 'igclean-sexo-css'; st.textContent = SEXO_CSS;
+      (document.head || document.documentElement).appendChild(st);
+      const f = el('link'); f.rel = 'stylesheet';
+      f.href = 'https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Silkscreen&display=swap';
+      (document.head || document.documentElement).appendChild(f);
+    }
+    sexo = el('div');
+    sexo.id = 'igclean-sexo';
+    const d = new Date();
+    const den = d.toLocaleDateString('sk-SK', { weekday: 'long' }).toUpperCase();
+    const mesiac = d.toLocaleDateString('sk-SK', { month: 'short' }).replace('.', '').toUpperCase();
+    sexo.innerHTML = `
+      <div class="s-scroll"><div style="height: 46%"></div><div class="s-list"></div><div style="height: 60%"></div></div>
+      <div class="s-date s-mono"><span>${den}</span><span>${String(d.getDate()).padStart(2, '0')}</span><span>${mesiac}</span></div>
+      <div class="s-focus" aria-hidden="true"><span class="t"></span><span class="n s-mono" style="display:none">NOVÉ</span></div>
+      <div class="s-scrim"></div>
+      <div class="s-pill"><div class="s-me"></div><small class="s-mono">AHOJ</small>
+        <button class="s-menubtn tap" aria-label="Menu správ">${IKONY.menu}</button></div>
+      <div class="s-menu" role="menu">
+        <button class="s-item" data-a="poznamky" role="menuitem">${IKONY.hudba}Poznámky</button>
+        <button class="s-item" data-a="hladat" role="menuitem">${IKONY.hladat}Hľadať v chatoch</button>
+        <button class="s-item" data-a="nova" role="menuitem">${IKONY.nova}Nová správa</button>
+        <button class="s-item" data-a="skupina" role="menuitem">${IKONY.skupina}Vytvoriť skupinu</button>
+        <button class="s-item" data-a="ziadosti" role="menuitem">${IKONY.ziadosti}Žiadosti o správy</button>
+        <div class="s-div"></div>
+        <button class="s-item" data-a="rezim" role="menuitemcheckbox">${IKONY.mesiac}
+          <span style="flex:1;display:flex;flex-direction:column"><span>Tmavé chaty</span><span style="font-size:11px;opacity:.6">Zvyšok Instagramu ostáva tmavý</span></span>
+          <span class="s-switch"></span></button>
+      </div>
+      <section class="s-notes" aria-label="Poznámky">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:0 18px 6px">
+          <button class="s-back tap" aria-label="Späť na správy">${IKONY.spat}</button>
+          <span class="s-mono" style="font-size:11px;font-weight:700;letter-spacing:.14em">POZNÁMKY</span><span style="width:40px"></span></div>
+        <h1>Čo počúvajú<br>a čo majú nové</h1>
+        <div class="s-grid"></div>
+      </section>`;
+    document.body.appendChild(sexo);
+    sexo.classList.toggle('tmave', sexoTmave());
+
+    const scroll = sexo.querySelector('.s-scroll');
+    let caka = false;
+    scroll.addEventListener('scroll', () => {
+      if (caka) return;
+      caka = true;
+      requestAnimationFrame(() => { caka = false; sexoLupa(); sexoDonacitaj(); });
+    }, { passive: true });
+
+    sexo.querySelector('.s-menubtn').addEventListener('click', () => sexo.classList.toggle('menu-otvorene'));
+    sexo.querySelector('.s-scrim').addEventListener('click', () => sexo.classList.remove('menu-otvorene'));
+    sexo.querySelector('.s-back').addEventListener('click', () => sexo.classList.remove('poznamky'));
+    sexo.querySelectorAll('.s-item').forEach((b) => b.addEventListener('click', () => sexoAkcia(b.dataset.a)));
+  }
+
+  function sexoAkcia(a) {
+    if (a !== 'rezim') sexo.classList.remove('menu-otvorene');
+    if (a === 'poznamky') { sexoVykresliPoznamky(); sexo.classList.add('poznamky'); }
+    else if (a === 'hladat') {
+      document.documentElement.classList.add('igclean-sexo-skryte');
+      const pole = document.querySelector('input[placeholder], input[type="search"]');
+      if (pole) pole.focus();
+    }
+    else if (a === 'nova' || a === 'skupina') sexoPrejdi('/direct/new/');
+    else if (a === 'ziadosti') sexoPrejdi('/direct/requests/');
+    else if (a === 'rezim') {
+      const tmave = !sexo.classList.contains('tmave');
+      sexo.classList.toggle('tmave', tmave);
+      try { localStorage.setItem('igclean-sexo-tmave', tmave ? '1' : '0'); } catch (e) {}
+      uplatniSexo();
+    }
+  }
+
+  function sexoVykresliChaty() {
+    const zoznam = sexo.querySelector('.s-list');
+    zoznam.innerHTML = '';
+    if (!sexoRiadkyData.length) {
+      zoznam.appendChild(el('div', 's-prazdne', 'Načítavam chaty…'));
+      return;
+    }
+    sexoRiadkyData.forEach((c, i) => {
+      const r = el('div', 's-row tap');
+      r.setAttribute('role', 'button');
+      r.setAttribute('tabindex', '0');
+      r.style.paddingLeft = Math.round(108 + Math.sin(i * 0.9 + 0.4) * 22) + 'px';
+      const ava = el('div', 's-ava', c.foto ? `<img src="${c.foto}" alt="">` : '');
+      const txt = el('div', 's-txt s-mono',
+        `<b>${textPlain(c.meno)}</b><span>${textPlain(c.sprava)}</span><i class="${c.neprecitane ? 'nove' : ''}">${textPlain(c.cas)}</i>`);
+      r.appendChild(ava);
+      r.appendChild(txt);
+      r.addEventListener('click', () => { if (c.riadok.isConnected) c.riadok.click(); });
+      zoznam.appendChild(r);
+    });
+    sexoLupa();
+  }
+
+  // profilovka v strede je veľká a mení sa na zaoblený štvorec
+  function sexoLupa() {
+    if (!sexo) return;
+    const stred = innerHeight * 0.46 + 79;
+    let naj = 1e9;
+    sexo.querySelectorAll('.s-row').forEach((r, i) => {
+      const box = r.getBoundingClientRect();
+      const vzd = Math.abs(box.top + box.height / 2 - stred);
+      if (vzd < naj) { naj = vzd; sexoFokus = i; }
+      const t = Math.max(0, 1 - vzd / 200);
+      const e = t * t * (3 - 2 * t);
+      const ava = r.firstChild;
+      const v = Math.round(114 + 30 * e);
+      ava.style.width = v + 'px';
+      ava.style.height = v + 'px';
+      ava.style.borderRadius = Math.round(50 - 22 * e) + '%';
+      r.lastChild.style.opacity = (0.4 + 0.6 * e).toFixed(2);
+    });
+    const c = sexoRiadkyData[sexoFokus];
+    if (c) {
+      sexo.querySelector('.s-focus .t').textContent = c.cas;
+      sexo.querySelector('.s-focus .n').style.display = c.neprecitane ? 'block' : 'none';
+    }
+  }
+
+  // keď prídeš na koniec, Instagram načíta ďalšie chaty
+  function sexoDonacitaj() {
+    const scroll = sexo.querySelector('.s-scroll');
+    if (scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 300) return;
+    const prvy = sexoRiadkyData[sexoRiadkyData.length - 1];
+    if (!prvy || !prvy.riadok.isConnected) return;
+    let p = prvy.riadok.parentElement;
+    while (p && p !== document.body) {
+      const cs = getComputedStyle(p);
+      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && p.scrollHeight > p.clientHeight) { p.scrollTop = p.scrollHeight; return; }
+      p = p.parentElement;
+    }
+    window.scrollTo(0, document.body.scrollHeight);
+  }
+
+  function sexoVykresliPoznamky() {
+    const grid = sexo.querySelector('.s-grid');
+    const poz = sexoNacitajPoznamky();
+    grid.innerHTML = '';
+    if (!poz.length) {
+      grid.appendChild(el('div', 's-prazdne', 'Žiadne poznámky.'));
+      grid.firstChild.style.gridColumn = '1 / -1';
+      return;
+    }
+    poz.forEach((n) => {
+      const k = el('div', 's-card tap');
+      k.setAttribute('role', 'button');
+      k.innerHTML = `<span class="bub${n.hudba ? ' hudba' : ''}">${textPlain(n.text || '+ Poznámka')}</span>
+        <div class="ava">${n.foto ? `<img src="${n.foto}" alt="">` : ''}</div>
+        <span class="meno s-mono">${textPlain((n.meno || '').toUpperCase())}</span>`;
+      k.addEventListener('click', () => {
+        sexo.classList.remove('poznamky');
+        document.documentElement.classList.add('igclean-sexo-skryte');
+        if (n.polozka.isConnected) n.polozka.click();
+      });
+      grid.appendChild(k);
+    });
+  }
+
+  function uplatniSexo() {
+    const html = document.documentElement;
+    const zapnuty = window.__igcleanChat === 'sexo';
+    const vInboxe = zapnuty && location.pathname.startsWith('/direct/inbox');
+    const vChate = location.pathname.startsWith('/direct/t/');
+    html.classList.toggle('igclean-sexo-inbox', vInboxe);
+    html.classList.toggle('igclean-thread', vChate);
+    html.classList.toggle('igclean-sexo-svetle', zapnuty && !sexoTmave());
+    if (!vInboxe) {
+      html.classList.remove('igclean-sexo-skryte');
+      if (sexo) { sexo.classList.remove('menu-otvorene', 'poznamky'); }
+      return;
+    }
+    sexoVytvor();
+    if (!sexo) return;
+    sexo.classList.toggle('tmave', sexoTmave());
+    const ja = sexoMojaFotka();
+    const me = sexo.querySelector('.s-me');
+    if (ja && !me.querySelector('img')) me.innerHTML = `<img src="${ja}" alt="">`;
+    const chaty = sexoNacitajChaty();
+    const podpis = chaty.map((c) => [c.meno, c.sprava, c.cas, c.neprecitane, c.foto].join('|')).join('#');
+    if (podpis !== sexoPodpis || !sexo.querySelector('.s-row, .s-prazdne')) {
+      sexoPodpis = podpis;
+      sexoRiadkyData = chaty;
+      sexoVykresliChaty();
+    }
   }
 
   // apke dáme vedieť, či niečo hrá nahlas (kvôli Spotify a inej hudbe)
@@ -491,6 +866,7 @@
     const ciele = { home: '/', search: '/explore/', messages: '/direct/inbox/', profile: prof, saved: prof ? prof + 'saved/' : null };
     const ciel = ciele[kam];
     if (!ciel) return false;
+    if (kam === 'messages') document.documentElement.classList.remove('igclean-sexo-skryte');
     if (location.pathname === ciel) { window.scrollTo({ top: 0, behavior: 'smooth' }); return true; }
     const a = Array.from(document.querySelectorAll('a[href]')).find((x) => cestaOdkazu(x) === ciel);
     if (a) { a.click(); return true; }
@@ -502,6 +878,7 @@
     vlozZakladneCss();
     spracujSpodnuListu();
     uplatniTemu();
+    uplatniSexo();
     pridajZvuk();
     odstranBanner();
     uplatniLimit();

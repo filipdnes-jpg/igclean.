@@ -431,11 +431,22 @@ struct SettingsView: View {
             Form {
                 Section {
                     Toggle("Apple štýl", isOn: $model.appleStyle)
-                    Toggle("Apple chat (sklo)", isOn: $model.appleChat)
                 } header: {
                     Text("Vzhľad")
                 } footer: {
-                    Text("Apple štýl: príspevky v zaoblených kartách, systémové písmo iPhonu a profil v kartách. Apple chat: správy v sklenených kartách na tmavej farebnej tapete. Každé sa dá vypnúť zvlášť.")
+                    Text("Príspevky v zaoblených kartách, systémové písmo iPhonu a profil v kartách.")
+                }
+                Section {
+                    Picker("Chat", selection: $model.chatStyle) {
+                        Text("Original").tag("original")
+                        Text("Glass").tag("glass")
+                        Text("Sexo").tag("sexo")
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("Chat")
+                } footer: {
+                    Text("Original: správy ako v Instagrame. Glass: sklenené karty na farebnej tapete. Sexo: chaty ako stĺpec veľkých profiloviek, poznámky a ďalšie veci v menu vpravo hore, svetlý alebo tmavý režim len pre chaty.")
                 }
                 Section {
                     LabeledContent("Denný limit", value: "\(UsageTracker.baseMinutes) min")
@@ -599,11 +610,12 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         }
     }
 
-    @Published var appleChat: Bool = (UserDefaults.standard.object(forKey: "appleChat") as? Bool) ?? true {
+    @Published var chatStyle: String = UserDefaults.standard.string(forKey: "chatStyle")
+        ?? (((UserDefaults.standard.object(forKey: "appleChat") as? Bool) ?? true) ? "glass" : "original") {
         didSet {
-            UserDefaults.standard.set(appleChat, forKey: "appleChat")
+            UserDefaults.standard.set(chatStyle, forKey: "chatStyle")
             reinstallScripts()
-            runEverywhere("window.__igcleanAppleChat = \(appleChat ? "true" : "false"); window.dispatchEvent(new Event('igclean-theme'));")
+            runEverywhere("window.__igcleanChat = '\(chatStyle)'; window.dispatchEvent(new Event('igclean-theme'));")
         }
     }
 
@@ -762,7 +774,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     private func reinstallScripts() {
         controller.removeAllUserScripts()
-        let flag = "window.__igcleanLimit = \(usage.limitReached ? "true" : "false"); window.__igcleanApple = \(appleStyle ? "true" : "false"); window.__igcleanAppleChat = \(appleChat ? "true" : "false");"
+        let flag = "window.__igcleanLimit = \(usage.limitReached ? "true" : "false"); window.__igcleanApple = \(appleStyle ? "true" : "false"); window.__igcleanChat = '\(chatStyle)';"
         controller.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.addUserScript(WKUserScript(source: mainScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
