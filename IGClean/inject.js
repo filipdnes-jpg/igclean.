@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      1.7
+// @version      1.8
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -61,10 +61,15 @@
     html.igclean-apple input[type="text"], html.igclean-apple input[type="search"], html.igclean-apple input:not([type]) {
       border-radius: 12px !important; background-color: #1c1c1e !important; border: 0 !important;
     }
-    /* mriežka príspevkov na profile so zaoblenými rohmi */
-    html.igclean-apple.igclean-profile main a[href*="/p/"], html.igclean-apple.igclean-profile main a[href*="/reel/"] {
-      border-radius: 10px !important; overflow: hidden !important;
+    /* vlastné tlačidlo zvuku na videách */
+    .igclean-zvuk {
+      position: absolute; right: 10px; bottom: 10px; z-index: 5;
+      width: 32px; height: 32px; border-radius: 50%; border: 0; padding: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(30,30,32,0.55); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+      color: #fff; cursor: pointer; transition: transform 120ms ease-out;
     }
+    .igclean-zvuk:active { transform: scale(0.9); }
     /* čísla na profile v karte */
     html.igclean-apple .igclean-stats {
       background: #1c1c1e !important; border-radius: 16px !important;
@@ -136,6 +141,34 @@
     });
   }
 
+  // Mriežka na profile: zaoblené rohy, malé medzery medzi príspevkami aj od okraja
+  const upraveneMriezky = new Set();
+  function upravMriezku() {
+    if (!jeProfil()) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    main.querySelectorAll('a[href]').forEach((a) => {
+      const c = cestaOdkazu(a);
+      if (!/\/(p|reel)\//.test(c)) return;
+      // odkaz býva "inline", preto upravíme blok, ktorý ho obaľuje
+      const dlazdica = getComputedStyle(a).display === 'inline' ? a.parentElement : a;
+      const riadok = dlazdica && dlazdica.parentElement;
+      if (!dlazdica || !riadok) return;
+      nastav(dlazdica, { 'clip-path': 'inset(1.5px round 10px)', '-webkit-clip-path': 'inset(1.5px round 10px)',
+        'flex-shrink': '1', 'min-width': '0' });
+      nastav(riadok, { 'padding-left': '6px', 'padding-right': '6px', 'box-sizing': 'border-box' });
+      upraveneMriezky.add(dlazdica);
+      upraveneMriezky.add(riadok);
+    });
+  }
+  function zrusMriezku() {
+    upraveneMriezky.forEach((el) => {
+      ['clip-path', '-webkit-clip-path', 'flex-shrink', 'min-width', 'padding-left', 'padding-right', 'box-sizing']
+        .forEach((k) => el.style.removeProperty(k));
+    });
+    upraveneMriezky.clear();
+  }
+
   function zrusZjednotenie() {
     spriehladnene.forEach((el) => el.style.removeProperty('background-color'));
     spriehladnene.clear();
@@ -148,10 +181,75 @@
     const bolo = html.classList.contains('igclean-apple');
     html.classList.toggle('igclean-apple', apple);
     html.classList.toggle('igclean-profile', jeProfil());
-    if (apple) zjednotKarty();
-    else if (bolo) zrusZjednotenie();
+    if (apple) { zjednotKarty(); upravMriezku(); }
+    else if (bolo) { zrusZjednotenie(); zrusMriezku(); }
   }
   window.addEventListener('igclean-theme', () => uplatniTemu());
+
+  // ===== Zvuk na videách: vlastné tlačidlo, keď ho Instagram neukáže =====
+  let zvukZapnuty = false;
+  const IKONA_ZAP = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+  const IKONA_VYP = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></svg>';
+
+  function obnovTlacidlaZvuku() {
+    document.querySelectorAll('.igclean-zvuk').forEach((b) => {
+      b.innerHTML = zvukZapnuty ? IKONA_ZAP : IKONA_VYP;
+      b.setAttribute('aria-label', zvukZapnuty ? 'Vypnúť zvuk' : 'Zapnúť zvuk');
+    });
+  }
+
+  // Fotky s hudbou: Instagram na webe k nim prehráva zvuk cez skrytý prvok, ale tlačidlo neukáže.
+  // Pridáme vlastné na fotku. Na videá nesiahame, tam má Instagram svoje.
+  function zvukovePrvky(clanok) {
+    return Array.from(clanok.querySelectorAll('audio, video')).filter((m) => {
+      if (m.tagName === 'AUDIO') return true;
+      const r = m.getBoundingClientRect();
+      return r.width < 20 || r.height < 20;          // skryté video slúžiace len na hudbu
+    });
+  }
+
+  function najvacsiaFotka(clanok) {
+    let naj = null, plocha = 0;
+    clanok.querySelectorAll('img').forEach((img) => {
+      const r = img.getBoundingClientRect();
+      if (r.width * r.height > plocha) { plocha = r.width * r.height; naj = img; }
+    });
+    return plocha > 20000 ? naj : null;
+  }
+
+  function pridajZvuk() {
+    if (location.pathname.startsWith('/stories/')) return;
+    document.querySelectorAll('main article').forEach((clanok) => {
+      if (clanok.dataset.igcleanZvuk) return;
+      const prvky = zvukovePrvky(clanok);
+      if (!prvky.length) return;
+      const fotka = najvacsiaFotka(clanok);
+      const obal = fotka && fotka.parentElement;
+      if (!obal) return;
+      clanok.dataset.igcleanZvuk = '1';
+      if (getComputedStyle(obal).position === 'static') obal.style.position = 'relative';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'igclean-zvuk';
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        zvukZapnuty = !zvukZapnuty;
+        document.querySelectorAll('main article audio, main article video').forEach((m) => {
+          if (!m.closest('article').dataset.igcleanZvuk) return;
+          m.muted = !zvukZapnuty;
+        });
+        prvky.forEach((m) => {
+          m.muted = !zvukZapnuty;
+          if (zvukZapnuty && m.paused) m.play().catch(() => {});
+        });
+        obnovTlacidlaZvuku();
+      }, true);
+      b.addEventListener('touchend', (e) => e.stopPropagation(), true);
+      obal.appendChild(b);
+    });
+    obnovTlacidlaZvuku();
+  }
 
   // ===== Limit: feed preč, ostane oznam =====
   function uplatniLimit() {
@@ -248,6 +346,7 @@
     vlozZakladneCss();
     spracujSpodnuListu();
     uplatniTemu();
+    pridajZvuk();
     odstranBanner();
     uplatniLimit();
     skryMriezku();
