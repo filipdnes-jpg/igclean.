@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      1.8
+// @version      1.9
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -217,14 +217,41 @@
     return plocha > 20000 ? naj : null;
   }
 
+  // má Instagram v príspevku vlastné tlačidlo zvuku?
+  function maVlastneTlacidlo(clanok) {
+    return Array.from(clanok.querySelectorAll('button, [role="button"]')).some((b) => {
+      if (b.classList.contains('igclean-zvuk')) return false;
+      const t = ((b.getAttribute('aria-label') || '') + ' ' +
+        Array.from(b.querySelectorAll('svg[aria-label], title')).map((x) => x.getAttribute('aria-label') || x.textContent).join(' ')).toLowerCase();
+      return /zvuk|audio|sound|mute|stlm|ztlum/.test(t);
+    });
+  }
+
+  function viditelneVideo(clanok) {
+    return Array.from(clanok.querySelectorAll('video')).find((v) => {
+      const r = v.getBoundingClientRect();
+      return r.width >= 20 && r.height >= 20;
+    }) || null;
+  }
+
   function pridajZvuk() {
     if (location.pathname.startsWith('/stories/')) return;
     document.querySelectorAll('main article').forEach((clanok) => {
       if (clanok.dataset.igcleanZvuk) return;
-      const prvky = zvukovePrvky(clanok);
-      if (!prvky.length) return;
-      const fotka = najvacsiaFotka(clanok);
-      const obal = fotka && fotka.parentElement;
+      const video = viditelneVideo(clanok);
+      let prvky, obal;
+      if (video) {
+        // video: len ak Instagram neukazuje vlastné tlačidlo
+        if (maVlastneTlacidlo(clanok)) return;
+        prvky = [video];
+        obal = video.parentElement;
+      } else {
+        // fotka s hudbou
+        prvky = zvukovePrvky(clanok);
+        if (!prvky.length) return;
+        const fotka = najvacsiaFotka(clanok);
+        obal = fotka && fotka.parentElement;
+      }
       if (!obal) return;
       clanok.dataset.igcleanZvuk = '1';
       if (getComputedStyle(obal).position === 'static') obal.style.position = 'relative';
