@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.2
+// @version      2.3
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -408,7 +408,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
       background: #f3f1ee; color: #111; transition: background 300ms ease, color 300ms ease;
       -webkit-user-select: none; user-select: none; }
-    #igclean-sexo.tmave { background: #060607; color: #f5f5f5; }
+    #igclean-sexo.tmave { background: radial-gradient(120% 80% at 50% 40%, #232327 0%, #101012 55%, #040405 100%) #040405; color: #f5f5f5; }
     html.igclean-sexo-inbox:not(.igclean-sexo-skryte) #igclean-sexo { display: block; }
     #igclean-sexo * { box-sizing: border-box; }
     #igclean-sexo .s-mono { font-family: "Space Mono", ui-monospace, monospace; }
