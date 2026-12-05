@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import UIKit
+import AVFoundation
 
 @main
 struct IGCleanApp: App {
@@ -430,10 +431,11 @@ struct SettingsView: View {
             Form {
                 Section {
                     Toggle("Apple štýl", isOn: $model.appleStyle)
+                    Toggle("Apple chat (sklo)", isOn: $model.appleChat)
                 } header: {
                     Text("Vzhľad")
                 } footer: {
-                    Text("Príspevky v zaoblených kartách, systémové písmo iPhonu a čísla na profile v karte. Vypni, ak chceš Instagram v pôvodnom vzhľade.")
+                    Text("Apple štýl: príspevky v zaoblených kartách, systémové písmo iPhonu a profil v kartách. Apple chat: správy v sklenených kartách na tmavej farebnej tapete. Každé sa dá vypnúť zvlášť.")
                 }
                 Section {
                     LabeledContent("Denný limit", value: "\(UsageTracker.baseMinutes) min")
@@ -597,6 +599,14 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         }
     }
 
+    @Published var appleChat: Bool = (UserDefaults.standard.object(forKey: "appleChat") as? Bool) ?? true {
+        didSet {
+            UserDefaults.standard.set(appleChat, forKey: "appleChat")
+            reinstallScripts()
+            runEverywhere("window.__igcleanAppleChat = \(appleChat ? "true" : "false"); window.dispatchEvent(new Event('igclean-theme'));")
+        }
+    }
+
     var progress: CGFloat {
         guard limitMinutes > 0 else { return 1 }
         return min(1, CGFloat(usedMinutes) / CGFloat(limitMinutes))
@@ -619,6 +629,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         super.init()
 
         usage.resetBonusesOnce(tag: "v8")
+        setAudio(loud: false)
         reinstallScripts()
         controller.add(WeakMessageHandler(self), name: "igclean")
 
@@ -668,7 +679,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()          // prihlásenie zdieľajú všetky záložky
         config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
+        config.mediaTypesRequiringUserActionForPlayback = .audio   // nič nehrá nahlas samo od seba
         config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
         config.userContentController = controller
 
@@ -751,7 +762,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     private func reinstallScripts() {
         controller.removeAllUserScripts()
-        let flag = "window.__igcleanLimit = \(usage.limitReached ? "true" : "false"); window.__igcleanApple = \(appleStyle ? "true" : "false");"
+        let flag = "window.__igcleanLimit = \(usage.limitReached ? "true" : "false"); window.__igcleanApple = \(appleStyle ? "true" : "false"); window.__igcleanAppleChat = \(appleChat ? "true" : "false");"
         controller.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.addUserScript(WKUserScript(source: mainScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
@@ -815,8 +826,29 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         }
     }
 
+    // Kým nič nehrá nahlas, apka sa mieša s ostatnými (Spotify hrá ďalej).
+    // Keď si zapneš zvuk na videu, správa sa ako apka Instagramu (hudba sa stíši).
+    private var audioLoud: Bool?
+    private func setAudio(loud: Bool) {
+        guard audioLoud != loud else { return }
+        audioLoud = loud
+        let session = AVAudioSession.sharedInstance()
+        if loud {
+            try? session.setCategory(.playback, mode: .moviePlayback, options: [])
+            try? session.setActive(true)
+        } else {
+            try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true, options: [])
+        }
+    }
+
     func receive(_ message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], let prof = body["profil"] as? String else { return }
+        guard let body = message.body as? [String: Any] else { return }
+        if let loud = body["zvuk"] as? Bool {
+            setAudio(loud: loud)
+            return
+        }
+        guard let prof = body["profil"] as? String else { return }
         profilePath = prof
         UserDefaults.standard.set(prof, forKey: "profilePath")
         // záložka Profil sa otvorila skôr, než sme poznali tvoje meno: načítaj ju teraz

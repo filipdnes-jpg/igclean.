@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      1.9
+// @version      2.0
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -61,6 +61,34 @@
     html.igclean-apple input[type="text"], html.igclean-apple input[type="search"], html.igclean-apple input:not([type]) {
       border-radius: 12px !important; background-color: #1c1c1e !important; border: 0 !important;
     }
+    /* ===== Apple chat (sklo) – zapína sa v nastaveniach apky ===== */
+    html.igclean-applechat.igclean-direct { background-color: #07070a !important; }
+    html.igclean-applechat.igclean-direct body { background-color: transparent !important; }
+    #igclean-tapeta {
+      position: fixed; inset: 0; z-index: -1; pointer-events: none; display: none;
+      background:
+        radial-gradient(340px 340px at -5% 28%, rgba(59,42,110,0.75), transparent 70%),
+        radial-gradient(320px 320px at 105% 62%, rgba(18,63,107,0.8), transparent 70%),
+        radial-gradient(280px 280px at 35% 108%, rgba(90,35,64,0.6), transparent 70%);
+    }
+    html.igclean-applechat.igclean-direct #igclean-tapeta { display: block; }
+    html.igclean-applechat .igclean-sklo {
+      background-color: rgba(255,255,255,0.07) !important;
+      -webkit-backdrop-filter: blur(22px) saturate(160%) !important; backdrop-filter: blur(22px) saturate(160%) !important;
+      border: 1px solid rgba(255,255,255,0.10) !important;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.10) !important;
+    }
+    html.igclean-applechat .igclean-chatrow {
+      margin: 4px 12px !important; width: auto !important; max-width: calc(100% - 24px) !important;
+      box-sizing: border-box !important; border-radius: 22px !important; overflow: hidden !important;
+    }
+    html.igclean-applechat .igclean-hlavicka {
+      background-color: rgba(18,18,20,0.55) !important;
+      -webkit-backdrop-filter: blur(24px) saturate(180%) !important; backdrop-filter: blur(24px) saturate(180%) !important;
+      border-bottom: 1px solid rgba(255,255,255,0.08) !important;
+    }
+    html.igclean-applechat .igclean-pole { border-radius: 22px !important; }
+
     /* vlastné tlačidlo zvuku na videách */
     .igclean-zvuk {
       position: absolute; right: 10px; bottom: 10px; z-index: 5;
@@ -175,8 +203,98 @@
     skontrolovane = new WeakSet();
   }
 
+  // ===== Apple chat (sklo) =====
+  const chatOznacene = new Set();
+  let chatSkontrolovane = new WeakSet();   // každý prvok posúdime len raz (šetrí batériu)
+  function oznac(el, trieda) {
+    if (el && !el.classList.contains(trieda)) { el.classList.add(trieda); chatOznacene.add(el); }
+  }
+
+  function uplatniChat() {
+    const html = document.documentElement;
+    const zapnuty = window.__igcleanAppleChat === true;
+    const vChate = location.pathname.startsWith('/direct/');
+    html.classList.toggle('igclean-applechat', zapnuty);
+    html.classList.toggle('igclean-direct', vChate);
+    if (!zapnuty || !vChate) return;
+
+    if (!document.getElementById('igclean-tapeta') && document.body) {
+      const tapeta = document.createElement('div');
+      tapeta.id = 'igclean-tapeta';
+      document.body.prepend(tapeta);
+    }
+    // tmavé plné pozadia Instagramu spriehľadníme, aby bolo vidno tapetu za sklom
+    document.querySelectorAll('body div, body section, body main, body nav, body header').forEach((el) => {
+      if (skontrolovane.has(el)) return;
+      skontrolovane.add(el);
+      if (jeTmavePozadie(getComputedStyle(el).backgroundColor)) {
+        el.style.setProperty('background-color', 'transparent', 'important');
+        spriehladnene.add(el);
+      }
+    });
+    const sirka = innerWidth;
+
+    if (location.pathname.startsWith('/direct/inbox')) {
+      // riadky so zoznamom chatov → sklenené karty
+      document.querySelectorAll('a[href^="/direct/t/"], [role="listitem"], div[role="button"]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.height >= 50 && r.height <= 110 && r.width > sirka * 0.7 && el.querySelector('img')) {
+          oznac(el, 'igclean-sklo');
+          oznac(el, 'igclean-chatrow');
+        }
+      });
+    }
+
+    if (location.pathname.startsWith('/direct/t/')) {
+      // sivé bubliny od kamaráta → sklo
+      document.querySelectorAll('div').forEach((el) => {
+        if (chatSkontrolovane.has(el)) return;
+        const rect0 = el.getBoundingClientRect();
+        if (rect0.width === 0) return;               // ešte nevykreslené – skúsime nabudúce
+        chatSkontrolovane.add(el);
+        const m = getComputedStyle(el).backgroundColor.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+        if (!m) return;
+        const [r, g, b] = [+m[1], +m[2], +m[3]];
+        const siva = Math.abs(r - g) < 8 && Math.abs(g - b) < 8 && r >= 30 && r <= 80;
+        if (!siva) return;
+        const rect = el.getBoundingClientRect();
+        const rad = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+        if (rad >= 10 && rect.width < sirka * 0.85 && rect.height < 600) oznac(el, 'igclean-sklo');
+      });
+      // pole na písanie
+      document.querySelectorAll('[contenteditable="true"], textarea').forEach((pole) => {
+        let el = pole;
+        for (let i = 0; i < 5 && el; i++, el = el.parentElement) {
+          if ((parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0) >= 10) {
+            oznac(el, 'igclean-sklo');
+            oznac(el, 'igclean-pole');
+            break;
+          }
+        }
+      });
+    }
+
+    // horná lišta chatu (prilepená hore) → priesvitná
+    document.querySelectorAll('body > div div, body header').forEach((el) => {
+      if (el.classList.contains('igclean-hlavicka')) return;
+      const cs = getComputedStyle(el);
+      if (cs.position !== 'fixed' && cs.position !== 'sticky') return;
+      const r = el.getBoundingClientRect();
+      if (r.top <= 5 && r.height > 30 && r.height < 130 && r.width > sirka * 0.9) oznac(el, 'igclean-hlavicka');
+    });
+  }
+
+  function zrusChat() {
+    chatOznacene.forEach((el) => el.classList.remove('igclean-sklo', 'igclean-chatrow', 'igclean-hlavicka', 'igclean-pole'));
+    chatOznacene.clear();
+    chatSkontrolovane = new WeakSet();
+  }
+
   function uplatniTemu() {
     const html = document.documentElement;
+    const chatBol = html.classList.contains('igclean-applechat');
+    uplatniChat();
+    if (chatBol && window.__igcleanAppleChat !== true) { zrusChat(); if (window.__igcleanApple !== true) zrusZjednotenie(); }
     const apple = window.__igcleanApple === true;
     const bolo = html.classList.contains('igclean-apple');
     html.classList.toggle('igclean-apple', apple);
@@ -223,7 +341,8 @@
       if (b.classList.contains('igclean-zvuk')) return false;
       const t = ((b.getAttribute('aria-label') || '') + ' ' +
         Array.from(b.querySelectorAll('svg[aria-label], title')).map((x) => x.getAttribute('aria-label') || x.textContent).join(' ')).toLowerCase();
-      return /zvuk|audio|sound|mute|stlm|ztlum/.test(t);
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && /zvuk|audio|sound|mute|stlm|ztlum/.test(t);
     });
   }
 
@@ -277,6 +396,16 @@
     });
     obnovTlacidlaZvuku();
   }
+
+  // apke dáme vedieť, či niečo hrá nahlas (kvôli Spotify a inej hudbe)
+  let posledneNahlas = null;
+  function ohlasZvuk() {
+    const nahlas = Array.from(document.querySelectorAll('video, audio')).some((m) => !m.muted && !m.paused && m.volume > 0);
+    if (nahlas === posledneNahlas) return;
+    posledneNahlas = nahlas;
+    try { window.webkit.messageHandlers.igclean.postMessage({ zvuk: nahlas }); } catch (e) {}
+  }
+  ['volumechange', 'play', 'pause', 'ended'].forEach((ev) => document.addEventListener(ev, ohlasZvuk, true));
 
   // ===== Limit: feed preč, ostane oznam =====
   function uplatniLimit() {
