@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.1
+// @version      2.2
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -414,9 +414,10 @@
     #igclean-sexo .s-mono { font-family: "Space Mono", ui-monospace, monospace; }
     #igclean-sexo .s-scroll { position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
     #igclean-sexo .s-scroll::-webkit-scrollbar { display: none; }
-    #igclean-sexo .s-row { display: flex; align-items: center; gap: 14px; height: 158px; padding-right: 18px; }
-    #igclean-sexo .s-ava { flex: none; width: 114px; height: 114px; border-radius: 50%; overflow: hidden; background: #8e8e93;
-      box-shadow: 0 6px 16px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.06); will-change: width, height, border-radius; }
+    #igclean-sexo .s-row { display: flex; align-items: center; gap: 4px; height: 158px; padding-right: 18px; }
+    #igclean-sexo .s-ava { flex: none; width: 144px; height: 144px; border-radius: 50%; overflow: hidden; background: #8e8e93;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.06); will-change: transform; transform: scale(0.79);
+      transform-origin: center; }
     #igclean-sexo.tmave .s-ava { box-shadow: 0 8px 22px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.12); }
     #igclean-sexo .s-ava img { width: 100%; height: 100%; object-fit: cover; display: block; }
     #igclean-sexo .s-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 9.5px; line-height: 1.35;
@@ -495,7 +496,9 @@
   };
 
   let sexo = null;              // naša obrazovka
-  let sexoRiadkyData = [];      // aktuálne chaty (s odkazom na pôvodný riadok)
+  let sexoRiadkyData = [];      // všetky doteraz videné chaty, v poradí
+  const sexoMapa = new Map();   // meno → chat (aby sa pri scrollovaní nestrácali)
+  let sexoScroller = null;      // posúvateľný zoznam Instagramu
   let sexoPodpis = '';
   let sexoFokus = 0;
 
@@ -543,9 +546,34 @@
       const neprecitane = Array.from(riadok.querySelectorAll('span')).some((s) =>
         s.children.length === 0 && s.textContent.trim() && s.textContent.trim() !== meno &&
         parseInt(getComputedStyle(s).fontWeight, 10) >= 600);
-      out.push({ riadok, meno, sprava, cas, foto: img.currentSrc || img.src, neprecitane });
+      const scroller = sexoNajdiScroller(riadok);
+      out.push({ riadok, meno, sprava, cas, foto: img.currentSrc || img.src, neprecitane,
+        href: riadok.getAttribute('href') || (riadok.querySelector('a[href^="/direct/t/"]') || {}).getAttribute?.('href') || '',
+        pozicia: scroller ? scroller.scrollTop : window.scrollY });
     });
     return out;
+  }
+
+  function sexoNajdiScroller(od) {
+    if (sexoScroller && sexoScroller.isConnected && sexoScroller.contains(od)) return sexoScroller;
+    let p = od.parentElement;
+    while (p && p !== document.body) {
+      const cs = getComputedStyle(p);
+      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && p.scrollHeight > p.clientHeight) { sexoScroller = p; return p; }
+      p = p.parentElement;
+    }
+    return null;
+  }
+
+  // otvor chat; ak jeho riadok Instagram medzitým vyhodil, posunieme jeho zoznam späť a nájdeme ho
+  function sexoOtvor(c) {
+    if (c.riadok && c.riadok.isConnected) { c.riadok.click(); return; }
+    if (c.href) { sexoPrejdi(c.href); return; }
+    if (sexoScroller && sexoScroller.isConnected) sexoScroller.scrollTop = c.pozicia; else window.scrollTo(0, c.pozicia);
+    setTimeout(() => {
+      const najdeny = sexoNacitajChaty().find((x) => x.meno === c.meno);
+      if (najdeny) najdeny.riadok.click();
+    }, 350);
   }
 
   // poznámky: vodorovný pás nad chatmi
@@ -573,9 +601,11 @@
 
   function sexoMojaFotka() {
     const prof = profilCesta();
-    if (!prof) return '';
-    const a = Array.from(document.querySelectorAll('a[href]')).find((x) => cestaOdkazu(x) === prof && x.querySelector('img'));
-    return a ? (a.querySelector('img').currentSrc || a.querySelector('img').src) : '';
+    if (prof) {
+      const a = Array.from(document.querySelectorAll('a[href]')).find((x) => cestaOdkazu(x) === prof && x.querySelector('img'));
+      if (a) return a.querySelector('img').currentSrc || a.querySelector('img').src;
+    }
+    try { return localStorage.getItem('igclean-moja-fotka') || ''; } catch (e) { return ''; }
   }
 
   function sexoPrejdi(cesta) {
@@ -657,27 +687,44 @@
     }
   }
 
-  function sexoVykresliChaty() {
+  function sexoAktualizujChaty() {
     const zoznam = sexo.querySelector('.s-list');
-    zoznam.innerHTML = '';
     if (!sexoRiadkyData.length) {
-      zoznam.appendChild(el('div', 's-prazdne', 'Načítavam chaty…'));
+      if (!zoznam.querySelector('.s-prazdne')) zoznam.innerHTML = '<div class="s-prazdne">Načítavam chaty…</div>';
       return;
     }
+    const prazdne = zoznam.querySelector('.s-prazdne');
+    if (prazdne) prazdne.remove();
+    const existujuce = zoznam.querySelectorAll('.s-row');
     sexoRiadkyData.forEach((c, i) => {
+      const r = existujuce[i];
+      if (r) {
+        const txt = r.lastChild;
+        const novy = `<b>${textPlain(c.meno)}</b><span>${textPlain(c.sprava)}</span><i class="${c.neprecitane ? 'nove' : ''}">${textPlain(c.cas)}</i>`;
+        if (txt.innerHTML !== novy) txt.innerHTML = novy;
+        const img = r.firstChild.querySelector('img');
+        if (c.foto && (!img || img.getAttribute('src') !== c.foto)) r.firstChild.innerHTML = `<img src="${c.foto}" alt="">`;
+      } else {
+        zoznam.appendChild(sexoNovyRiadok(c, i));
+      }
+    });
+    sexoLupa();
+  }
+
+  function sexoNovyRiadok(c, i) {
+    {
       const r = el('div', 's-row tap');
       r.setAttribute('role', 'button');
       r.setAttribute('tabindex', '0');
-      r.style.paddingLeft = Math.round(108 + Math.sin(i * 0.9 + 0.4) * 22) + 'px';
+      r.style.paddingLeft = Math.round(92 + Math.sin(i * 0.9 + 0.4) * 22) + 'px';
       const ava = el('div', 's-ava', c.foto ? `<img src="${c.foto}" alt="">` : '');
       const txt = el('div', 's-txt s-mono',
         `<b>${textPlain(c.meno)}</b><span>${textPlain(c.sprava)}</span><i class="${c.neprecitane ? 'nove' : ''}">${textPlain(c.cas)}</i>`);
       r.appendChild(ava);
       r.appendChild(txt);
-      r.addEventListener('click', () => { if (c.riadok.isConnected) c.riadok.click(); });
-      zoznam.appendChild(r);
-    });
-    sexoLupa();
+      r.addEventListener('click', () => sexoOtvor(sexoMapa.get(c.meno) || c));
+      return r;
+    }
   }
 
   // profilovka v strede je veľká a mení sa na zaoblený štvorec
@@ -692,9 +739,7 @@
       const t = Math.max(0, 1 - vzd / 200);
       const e = t * t * (3 - 2 * t);
       const ava = r.firstChild;
-      const v = Math.round(114 + 30 * e);
-      ava.style.width = v + 'px';
-      ava.style.height = v + 'px';
+      ava.style.transform = 'scale(' + (0.79 + 0.21 * e).toFixed(3) + ')';
       ava.style.borderRadius = Math.round(50 - 22 * e) + '%';
       r.lastChild.style.opacity = (0.4 + 0.6 * e).toFixed(2);
     });
@@ -708,16 +753,9 @@
   // keď prídeš na koniec, Instagram načíta ďalšie chaty
   function sexoDonacitaj() {
     const scroll = sexo.querySelector('.s-scroll');
-    if (scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 300) return;
-    const prvy = sexoRiadkyData[sexoRiadkyData.length - 1];
-    if (!prvy || !prvy.riadok.isConnected) return;
-    let p = prvy.riadok.parentElement;
-    while (p && p !== document.body) {
-      const cs = getComputedStyle(p);
-      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && p.scrollHeight > p.clientHeight) { p.scrollTop = p.scrollHeight; return; }
-      p = p.parentElement;
-    }
-    window.scrollTo(0, document.body.scrollHeight);
+    if (scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 600) return;
+    if (sexoScroller && sexoScroller.isConnected) sexoScroller.scrollTop = sexoScroller.scrollHeight;
+    else window.scrollTo(0, document.body.scrollHeight);
   }
 
   function sexoVykresliPoznamky() {
@@ -764,11 +802,22 @@
     const me = sexo.querySelector('.s-me');
     if (ja && !me.querySelector('img')) me.innerHTML = `<img src="${ja}" alt="">`;
     const chaty = sexoNacitajChaty();
-    const podpis = chaty.map((c) => [c.meno, c.sprava, c.cas, c.neprecitane, c.foto].join('|')).join('#');
-    if (podpis !== sexoPodpis || !sexo.querySelector('.s-row, .s-prazdne')) {
+    let zmena = false;
+    chaty.forEach((c) => {
+      const stary = sexoMapa.get(c.meno);
+      if (!stary) {
+        sexoMapa.set(c.meno, c);
+        sexoRiadkyData.push(c);
+        zmena = true;
+      } else {
+        if (stary.sprava !== c.sprava || stary.cas !== c.cas || stary.neprecitane !== c.neprecitane || stary.foto !== c.foto) zmena = true;
+        Object.assign(stary, c);                    // aktualizuj text aj odkaz na riadok
+      }
+    });
+    const podpis = sexoRiadkyData.map((c) => [c.meno, c.sprava, c.cas, c.neprecitane, c.foto].join('|')).join('#');
+    if (zmena || podpis !== sexoPodpis || !sexo.querySelector('.s-row, .s-prazdne')) {
       sexoPodpis = podpis;
-      sexoRiadkyData = chaty;
-      sexoVykresliChaty();
+      sexoAktualizujChaty();
     }
   }
 
@@ -853,6 +902,11 @@
     const odkazy = Array.from(lista.querySelectorAll('a[href]')).map(cestaOdkazu)
       .filter((c) => { const k = c.split('/').filter(Boolean); return k.length === 1 && !neprofilove.includes(k[0]); });
     const profil = odkazy[odkazy.length - 1];
+    const fotkaOdkaz = Array.from(lista.querySelectorAll('a[href]')).find((a) => cestaOdkazu(a) === profil && a.querySelector('img'));
+    if (fotkaOdkaz) {
+      const src = fotkaOdkaz.querySelector('img').currentSrc || fotkaOdkaz.querySelector('img').src;
+      try { if (src && localStorage.getItem('igclean-moja-fotka') !== src) localStorage.setItem('igclean-moja-fotka', src); } catch (e) {}
+    }
     if (profil && profil !== profilCesta()) {
       try { localStorage.setItem('igclean-profil', profil); } catch (e) {}
       try { window.webkit.messageHandlers.igclean.postMessage({ profil: profil }); } catch (e) {}
