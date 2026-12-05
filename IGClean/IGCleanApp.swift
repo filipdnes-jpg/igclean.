@@ -60,7 +60,8 @@ struct RootView: View {
     var body: some View {
         // Lišta je sklo nad Instagramom. Len v otvorenom chate je pod obsahom,
         // aby nezakrývala pole na písanie správy. V stories lišta nie je vôbec.
-        let showBar = !model.keyboardVisible && !model.inStories
+        // v stories a v otvorenom chate lišta nie je (chat má dole vlastné pole na písanie)
+        let showBar = !model.keyboardVisible && !model.inStories && model.barOverContent
         let glass = (model.barOverContent && showBar) || model.inStories
         ZStack(alignment: .bottom) {
             ZStack(alignment: .top) {
