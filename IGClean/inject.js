@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.3
+// @version      2.4
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -426,6 +426,13 @@
     #igclean-sexo .s-txt span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     #igclean-sexo .s-txt i { font-style: normal; font-weight: 700; opacity: 0.55; }
     #igclean-sexo .s-txt i.nove { color: #0a84ff; opacity: 1; }
+    #igclean-sexo .s-row.nove .s-ava { box-shadow: 0 0 0 4px #0a84ff, 0 0 0 7px rgba(10,132,255,0.25), 0 8px 22px rgba(0,0,0,0.35); }
+    #igclean-sexo .s-row.nove .s-txt b { color: #0a84ff; }
+    #igclean-sexo .s-row.nove .s-txt b::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px;
+      border-radius: 50%; background: #0a84ff; vertical-align: 1px; }
+    #igclean-sexo .s-row.nove .s-txt span { font-weight: 700; opacity: 1; }
+    #igclean-sexo .s-row { transition: transform 420ms cubic-bezier(.2,.9,.3,1); }
+    @media (prefers-reduced-motion: reduce) { #igclean-sexo .s-row { transition: none; } }
     #igclean-sexo .s-date { position: absolute; top: 18px; left: 26px; display: flex; flex-direction: column; gap: 2px; font-size: 11px;
       font-weight: 700; line-height: 1.35; letter-spacing: 0.04em; pointer-events: none; }
     #igclean-sexo .s-focus { position: absolute; left: 18px; top: 46%; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
@@ -498,6 +505,7 @@
   let sexo = null;              // naša obrazovka
   let sexoRiadkyData = [];      // všetky doteraz videné chaty, v poradí
   const sexoMapa = new Map();   // meno → chat (aby sa pri scrollovaní nestrácali)
+  const sexoRiadkyEl = new Map(); // meno → riadok na našej obrazovke
   let sexoScroller = null;      // posúvateľný zoznam Instagramu
   let sexoPodpis = '';
   let sexoFokus = 0;
@@ -543,9 +551,16 @@
       let cas = '';
       if (zvysok.length && zvysok[zvysok.length - 1].length <= 8) cas = zvysok.pop();
       const sprava = zvysok.join(' ');
-      const neprecitane = Array.from(riadok.querySelectorAll('span')).some((s) =>
+      const tucne = Array.from(riadok.querySelectorAll('span')).some((s) =>
         s.children.length === 0 && s.textContent.trim() && s.textContent.trim() !== meno &&
         parseInt(getComputedStyle(s).fontWeight, 10) >= 600);
+      const modraBodka = Array.from(riadok.querySelectorAll('div, span')).some((b) => {
+        const rr = b.getBoundingClientRect();
+        if (rr.width < 4 || rr.width > 16 || Math.abs(rr.width - rr.height) > 2) return false;
+        const m = getComputedStyle(b).backgroundColor.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+        return !!m && +m[3] > 180 && +m[1] < 120;
+      });
+      const neprecitane = tucne || modraBodka;
       const scroller = sexoNajdiScroller(riadok);
       out.push({ riadok, meno, sprava, cas, foto: img.currentSrc || img.src, neprecitane,
         href: riadok.getAttribute('href') || (riadok.querySelector('a[href^="/direct/t/"]') || {}).getAttribute?.('href') || '',
@@ -660,7 +675,12 @@
     scroll.addEventListener('scroll', () => {
       if (caka) return;
       caka = true;
-      requestAnimationFrame(() => { caka = false; sexoLupa(); sexoDonacitaj(); });
+      requestAnimationFrame(() => {
+        caka = false;
+        sexoLupa();
+        sexoDonacitaj();
+        if (scroll.scrollTop < 120 && sexoScroller && sexoScroller.isConnected && sexoScroller.scrollTop > 0) sexoScroller.scrollTop = 0;
+      });
     }, { passive: true });
 
     sexo.querySelector('.s-menubtn').addEventListener('click', () => sexo.classList.toggle('menu-otvorene'));
@@ -695,18 +715,36 @@
     }
     const prazdne = zoznam.querySelector('.s-prazdne');
     if (prazdne) prazdne.remove();
-    const existujuce = zoznam.querySelectorAll('.s-row');
+    // pôvodné pozície (na plynulý presun riadkov)
+    const predtym = new Map();
+    zoznam.querySelectorAll('.s-row').forEach((r) => predtym.set(r.dataset.meno, r.getBoundingClientRect().top));
     sexoRiadkyData.forEach((c, i) => {
-      const r = existujuce[i];
-      if (r) {
-        const txt = r.lastChild;
-        const novy = `<b>${textPlain(c.meno)}</b><span>${textPlain(c.sprava)}</span><i class="${c.neprecitane ? 'nove' : ''}">${textPlain(c.cas)}</i>`;
-        if (txt.innerHTML !== novy) txt.innerHTML = novy;
-        const img = r.firstChild.querySelector('img');
-        if (c.foto && (!img || img.getAttribute('src') !== c.foto)) r.firstChild.innerHTML = `<img src="${c.foto}" alt="">`;
-      } else {
-        zoznam.appendChild(sexoNovyRiadok(c, i));
+      let r = sexoRiadkyEl.get(c.meno);
+      if (!r) {
+        r = sexoNovyRiadok(c, i);
+        sexoRiadkyEl.set(c.meno, r);
       }
+      const txt = r.lastChild;
+      const novy = `<b>${textPlain(c.meno)}</b><span>${textPlain(c.sprava)}</span><i class="${c.neprecitane ? 'nove' : ''}">${textPlain(c.cas)}</i>`;
+      if (txt.innerHTML !== novy) txt.innerHTML = novy;
+      const img = r.firstChild.querySelector('img');
+      if (c.foto && (!img || img.getAttribute('src') !== c.foto)) r.firstChild.innerHTML = `<img src="${c.foto}" alt="">`;
+      r.classList.toggle('nove', !!c.neprecitane);
+      r.style.paddingLeft = Math.round(92 + Math.sin(i * 0.9 + 0.4) * 22) + 'px';
+      if (zoznam.children[i] !== r) zoznam.insertBefore(r, zoznam.children[i] || null);
+    });
+    // FLIP: riadky, ktoré sa posunuli, sa plynulo presunú na nové miesto
+    zoznam.querySelectorAll('.s-row').forEach((r) => {
+      const stare = predtym.get(r.dataset.meno);
+      if (stare == null) return;
+      const posun = stare - r.getBoundingClientRect().top;
+      if (Math.abs(posun) < 1) return;
+      r.style.transition = 'none';
+      r.style.transform = 'translateY(' + posun + 'px)';
+      requestAnimationFrame(() => {
+        r.style.transition = '';
+        r.style.transform = '';
+      });
     });
     sexoLupa();
   }
@@ -714,6 +752,7 @@
   function sexoNovyRiadok(c, i) {
     {
       const r = el('div', 's-row tap');
+      r.dataset.meno = c.meno;
       r.setAttribute('role', 'button');
       r.setAttribute('tabindex', '0');
       r.style.paddingLeft = Math.round(92 + Math.sin(i * 0.9 + 0.4) * 22) + 'px';
@@ -803,17 +842,26 @@
     if (ja && !me.querySelector('img')) me.innerHTML = `<img src="${ja}" alt="">`;
     const chaty = sexoNacitajChaty();
     let zmena = false;
+    const naZaciatok = [];
+    const prvyRaz = sexoRiadkyData.length === 0;
     chaty.forEach((c) => {
       const stary = sexoMapa.get(c.meno);
       if (!stary) {
         sexoMapa.set(c.meno, c);
-        sexoRiadkyData.push(c);
+        if (!prvyRaz && c.neprecitane) naZaciatok.push(c); else sexoRiadkyData.push(c);
         zmena = true;
       } else {
+        const novaSprava = stary.sprava !== c.sprava && c.neprecitane;
         if (stary.sprava !== c.sprava || stary.cas !== c.cas || stary.neprecitane !== c.neprecitane || stary.foto !== c.foto) zmena = true;
         Object.assign(stary, c);                    // aktualizuj text aj odkaz na riadok
+        if (novaSprava) naZaciatok.push(stary);
       }
     });
+    if (naZaciatok.length) {
+      // v rovnakom poradí ako v Instagrame (najnovšie navrchu)
+      sexoRiadkyData = sexoRiadkyData.filter((c) => !naZaciatok.includes(c));
+      sexoRiadkyData = naZaciatok.concat(sexoRiadkyData);
+    }
     const podpis = sexoRiadkyData.map((c) => [c.meno, c.sprava, c.cas, c.neprecitane, c.foto].join('|')).join('#');
     if (zmena || podpis !== sexoPodpis || !sexo.querySelector('.s-row, .s-prazdne')) {
       sexoPodpis = podpis;
