@@ -63,9 +63,9 @@ struct RootView: View {
         let glass = (model.barOverContent && showBar) || model.inStories
         ZStack(alignment: .bottom) {
             ZStack(alignment: .top) {
-                WebContainer(webView: model.webView)
+                WebContainer(view: model.container)
                     .ignoresSafeArea(.container, edges: glass ? .bottom : [])
-                if model.currentTab == .home && showBar {
+                if model.atHomeRoot && showBar {
                     TimerPill(remaining: model.remainingMinutes, reached: model.limitReached) {
                         showLimitSheet = true
                     }
@@ -98,9 +98,9 @@ struct RootView: View {
 }
 
 struct WebContainer: UIViewRepresentable {
-    let webView: WKWebView
-    func makeUIView(context: Context) -> WKWebView { webView }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    let view: TabContainerView
+    func makeUIView(context: Context) -> TabContainerView { view }
+    func updateUIView(_ uiView: TabContainerView, context: Context) {}
 }
 
 // Stlačenie: jemné zmenšenie hneď pri dotyku, pružina bez odskoku
@@ -542,47 +542,60 @@ final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
 // MARK: - Web a logika
 
 enum SwipeTarget {
-    case tab(AppTab)
-    case back
+    case tab(AppTab)      // susedná záložka (iný web)
+    case backInPlace      // späť v rámci tej istej záložky (napr. z chatu na zoznam chatov)
+}
+
+// Kontajner so štyrmi webmi – jeden na každú záložku, ako v skutočnej apke.
+// Prepnutie záložky je okamžité a každá si pamätá, kde si skončil.
+final class TabContainerView: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) nie je podporovaný") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for v in subviews {
+            v.bounds = CGRect(origin: .zero, size: bounds.size)
+            v.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        }
+    }
 }
 
 final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
-    static let home = URL(string: "https://www.instagram.com/")!
-    static let inbox = URL(string: "https://www.instagram.com/direct/inbox/")!
-    static let search = URL(string: "https://www.instagram.com/explore/")!
+    static let barHeight: CGFloat = 70
+    static let base = "https://www.instagram.com"
 
-    let webView: WKWebView
+    let container = TabContainerView(frame: UIScreen.main.bounds)
+    private var webViews: [AppTab: WKWebView] = [:]
+    private var paths: [AppTab: String] = [:]
+    private var observations: [AppTab: NSKeyValueObservation] = [:]
+    private let controller = WKUserContentController()
     private let usage = UsageTracker()
     private let mainScript: String
-    private var urlObservation: NSKeyValueObservation?
     private var profilePath: String? = UserDefaults.standard.string(forKey: "profilePath")
 
-    static let barHeight: CGFloat = 70
-
-    @Published var currentTab: AppTab? = .home
-    @Published var barOverContent = true {
-        didSet { updateInsets() }
-    }
+    @Published var currentTab: AppTab = .home
+    @Published var atHomeRoot = true
+    @Published var barOverContent = true
+    @Published var inStories = false
     @Published var keyboardVisible = false
-    @Published var inStories = false {
-        didSet { updateInsets() }
-    }
-    @Published var appleStyle: Bool = (UserDefaults.standard.object(forKey: "appleStyle") as? Bool) ?? true {
-        didSet {
-            UserDefaults.standard.set(appleStyle, forKey: "appleStyle")
-            reinstallScripts()
-            let js = "window.__igcleanApple = \(appleStyle ? "true" : "false"); window.dispatchEvent(new Event('igclean-theme'));"
-            webView.evaluateJavaScript(js, completionHandler: nil)
-        }
-    }
-    private var currentPath = "/"
-    private var swipeSnapshot: UIView?
-    private var swipeCover: UIView?
     @Published var remainingMinutes = UsageTracker.baseMinutes
     @Published var usedMinutes = 0
     @Published var limitMinutes = UsageTracker.baseMinutes
     @Published var limitReached = false
     @Published var bonusesToday = 0
+    @Published var appleStyle: Bool = (UserDefaults.standard.object(forKey: "appleStyle") as? Bool) ?? true {
+        didSet {
+            UserDefaults.standard.set(appleStyle, forKey: "appleStyle")
+            reinstallScripts()
+            runEverywhere("window.__igcleanApple = \(appleStyle ? "true" : "false"); window.dispatchEvent(new Event('igclean-theme'));")
+        }
+    }
 
     var progress: CGFloat {
         guard limitMinutes > 0 else { return 1 }
@@ -590,53 +603,32 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     }
     var canAddBonus: Bool { bonusesToday < UsageTracker.maxBonuses }
 
-    override init() {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()          // prihlásenie ostane uložené
-        config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
-        // aby sa Instagram správal ako v Safari na iPhone
-        config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
+    // stav rozpracovaného potiahnutia od okraja
+    private var panTarget: SwipeTarget?
+    private var panIncoming: WKWebView?
+    private var panSnapshot: UIView?
+    private var panCover: UIView?
 
+    override init() {
         var script = ""
         if let path = Bundle.main.path(forResource: "inject", ofType: "js"),
            let js = try? String(contentsOfFile: path, encoding: .utf8) {
             script = js
         }
         mainScript = script
-        let controller = WKUserContentController()
-        let initialTracker = UsageTracker()
-        initialTracker.resetBonusesOnce(tag: "v8")
-        let initialApple = (UserDefaults.standard.object(forKey: "appleStyle") as? Bool) ?? true
-        Self.installScripts(controller, script: script, limit: initialTracker.limitReached, apple: initialApple)
-        config.userContentController = controller
-
-        webView = WKWebView(frame: .zero, configuration: config)
         super.init()
 
+        usage.resetBonusesOnce(tag: "v8")
+        reinstallScripts()
         controller.add(WeakMessageHandler(self), name: "igclean")
 
-        webView.navigationDelegate = self
-        webView.uiDelegate = self
-        webView.allowsBackForwardNavigationGestures = false  // gestá od okraja riešime sami (prepínanie záložiek)
         setupSwipes()
-        webView.isOpaque = false
-        webView.backgroundColor = .black
-        webView.scrollView.backgroundColor = .black
-        webView.underPageBackgroundColor = .black
-        updateInsets()
+        show(.home)
 
-        let refresh = UIRefreshControl()
-        refresh.tintColor = .white
-        refresh.addTarget(self, action: #selector(pullToRefresh(_:)), for: .valueChanged)
-        webView.scrollView.refreshControl = refresh
-
-        urlObservation = webView.observe(\.url, options: [.new]) { [weak self] wv, _ in
-            let url = wv.url
-            DispatchQueue.main.async { self?.updateTab(for: url) }
+        // ostatné záložky načítame chvíľu po štarte, aby boli pripravené
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            for tab in AppTab.allCases { _ = self?.webView(for: tab) }
         }
-
-        webView.load(URLRequest(url: Self.home))
 
         // limit: počítame čas len keď je apka na obrazovke
         usage.onChange = { [weak self] reached in self?.applyLimit(reached) }
@@ -657,24 +649,116 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         usage.start()
     }
 
-    private static func installScripts(_ controller: WKUserContentController, script: String, limit: Bool, apple: Bool) {
+    // MARK: Weby pre záložky
+
+    private func rootURL(_ tab: AppTab) -> URL {
+        let path: String
+        switch tab {
+        case .home: path = "/"
+        case .messages: path = "/direct/inbox/"
+        case .search: path = "/explore/"
+        case .profile: path = profilePath ?? "/"
+        }
+        return URL(string: Self.base + path) ?? URL(string: Self.base)!
+    }
+
+    private func webView(for tab: AppTab) -> WKWebView {
+        if let existing = webViews[tab] { return existing }
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()          // prihlásenie zdieľajú všetky záložky
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
+        config.userContentController = controller
+
+        let wv = WKWebView(frame: container.bounds, configuration: config)
+        wv.navigationDelegate = self
+        wv.uiDelegate = self
+        wv.allowsBackForwardNavigationGestures = false
+        wv.isOpaque = false
+        wv.backgroundColor = .black
+        wv.scrollView.backgroundColor = .black
+        wv.underPageBackgroundColor = .black
+        wv.isHidden = tab != currentTab
+
+        let refresh = UIRefreshControl()
+        refresh.tintColor = .white
+        refresh.addTarget(self, action: #selector(pullToRefresh(_:)), for: .valueChanged)
+        wv.scrollView.refreshControl = refresh
+
+        observations[tab] = wv.observe(\.url, options: [.new]) { [weak self] view, _ in
+            let url = view.url
+            DispatchQueue.main.async { self?.urlChanged(tab: tab, url: url) }
+        }
+
+        container.addSubview(wv)
+        webViews[tab] = wv
+        paths[tab] = normalized(rootURL(tab))
+        updateInsets(tab)
+        wv.load(URLRequest(url: rootURL(tab)))
+        return wv
+    }
+
+    private func show(_ tab: AppTab) {
+        let wv = webView(for: tab)
+        for (t, v) in webViews {
+            v.transform = .identity
+            v.isHidden = t != tab
+        }
+        container.bringSubviewToFront(wv)
+        currentTab = tab
+        refreshActiveState()
+    }
+
+    private func normalized(_ url: URL?) -> String {
+        var path = url?.path ?? "/"
+        if !path.hasSuffix("/") { path += "/" }
+        return path
+    }
+
+    private func urlChanged(tab: AppTab, url: URL?) {
+        paths[tab] = normalized(url)
+        updateInsets(tab)
+        if tab == currentTab { refreshActiveState() }
+    }
+
+    private func refreshActiveState() {
+        let path = paths[currentTab] ?? "/"
+        let stories = path.hasPrefix("/stories/")
+        let thread = path.hasPrefix("/direct/t/")
+        if inStories != stories { inStories = stories }
+        if barOverContent == thread { barOverContent = !thread }
+        let homeRoot = currentTab == .home && path == "/"
+        if atHomeRoot != homeRoot { atHomeRoot = homeRoot }
+    }
+
+    // obsah sa dá doscrollovať až nad sklenenú lištu (spodný okraj iPhonu pridá WebKit sám)
+    private func updateInsets(_ tab: AppTab) {
+        guard let wv = webViews[tab] else { return }
+        let path = paths[tab] ?? "/"
+        let glass = !path.hasPrefix("/direct/t/") && !path.hasPrefix("/stories/")
+        let bottom: CGFloat = glass ? Self.barHeight : 0
+        wv.scrollView.contentInset.bottom = bottom
+        wv.scrollView.verticalScrollIndicatorInsets.bottom = bottom
+    }
+
+    private func runEverywhere(_ js: String) {
+        for wv in webViews.values { wv.evaluateJavaScript(js, completionHandler: nil) }
+    }
+
+    // MARK: Skripty, limit, téma
+
+    private func reinstallScripts() {
         controller.removeAllUserScripts()
-        let flag = "window.__igcleanLimit = \(limit ? "true" : "false"); window.__igcleanApple = \(apple ? "true" : "false");"
+        let flag = "window.__igcleanLimit = \(usage.limitReached ? "true" : "false"); window.__igcleanApple = \(appleStyle ? "true" : "false");"
         controller.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: mainScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     private func applyLimit(_ reached: Bool) {
-        // pre ďalšie načítané stránky
         reinstallScripts()
-        // pre stránku, ktorá je práve otvorená
-        let js = "window.__igcleanLimit = \(reached ? "true" : "false"); window.dispatchEvent(new Event('igclean-limit'));"
-        webView.evaluateJavaScript(js, completionHandler: nil)
-    }
-
-    private func reinstallScripts() {
-        Self.installScripts(webView.configuration.userContentController, script: mainScript,
-                            limit: usage.limitReached, apple: appleStyle)
+        runEverywhere("window.__igcleanLimit = \(reached ? "true" : "false"); window.dispatchEvent(new Event('igclean-limit'));")
     }
 
     private func refreshStats() {
@@ -694,66 +778,59 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     func go(_ tab: AppTab) {
         UISelectionFeedbackGenerator().selectionChanged()
-        currentTab = tab          // zvýrazni hneď, nečakaj na načítanie stránky
+        guard tab == currentTab else {
+            show(tab)
+            return
+        }
+        // ťuknutie na aktívnu záložku: späť na jej začiatok, alebo hore
+        let wv = webView(for: tab)
         let js = "window.__igcleanGo ? window.__igcleanGo('\(tab.rawValue)') : false"
-        webView.evaluateJavaScript(js) { [weak self] result, _ in
+        wv.evaluateJavaScript(js) { [weak self] result, _ in
             guard let self = self else { return }
-            if (result as? Bool) != true {
-                self.webView.load(URLRequest(url: self.fallbackURL(tab)))
-            }
+            if (result as? Bool) != true { wv.load(URLRequest(url: self.rootURL(tab))) }
         }
     }
 
     func openSaved() {
-        currentTab = .profile
+        show(.profile)
+        let wv = webView(for: .profile)
         let js = "window.__igcleanGo ? window.__igcleanGo('saved') : false"
-        webView.evaluateJavaScript(js) { [weak self] result, _ in
+        wv.evaluateJavaScript(js) { [weak self] result, _ in
             guard let self = self else { return }
             if (result as? Bool) != true, let prof = self.profilePath,
-               let url = URL(string: "https://www.instagram.com" + prof + "saved/") {
-                self.webView.load(URLRequest(url: url))
+               let url = URL(string: Self.base + prof + "saved/") {
+                wv.load(URLRequest(url: url))
             }
         }
     }
 
-    private func fallbackURL(_ tab: AppTab) -> URL {
-        switch tab {
-        case .home: return Self.home
-        case .search: return Self.search
-        case .messages: return Self.inbox
-        case .profile: return URL(string: "https://www.instagram.com" + (profilePath ?? "/")) ?? Self.home
+    func handle(_ url: URL) {
+        if url.host == "home" {
+            show(.home)
+            return
+        }
+        show(.messages)
+        if paths[.messages] != "/direct/inbox/" {
+            webView(for: .messages).load(URLRequest(url: rootURL(.messages)))
         }
     }
 
-    // obsah sa dá doscrollovať až nad sklenenú lištu
-    private func updateInsets() {
-        let bottom: CGFloat = (barOverContent && !inStories) ? Self.barHeight : 0   // spodný okraj iPhonu pridá WebKit sám
-        webView.scrollView.contentInset.bottom = bottom
-        webView.scrollView.verticalScrollIndicatorInsets.bottom = bottom
-    }
-
-    private func updateTab(for url: URL?) {
-        var path = url?.path ?? "/"
-        if !path.hasSuffix("/") { path += "/" }
-        currentPath = path
-        let inThread = path.hasPrefix("/direct/t/")
-        if barOverContent == inThread { barOverContent = !inThread }
-        let stories = path.hasPrefix("/stories/")
-        if inStories != stories { inStories = stories }
-        if path == "/" {
-            currentTab = .home
-        } else if path.hasPrefix("/explore") {
-            currentTab = .search
-        } else if path.hasPrefix("/direct") {
-            currentTab = .messages
-        } else if let prof = profilePath, path.lowercased().hasPrefix(prof.lowercased()) {
-            currentTab = .profile
-        } else {
-            currentTab = nil
+    func receive(_ message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let prof = body["profil"] as? String else { return }
+        profilePath = prof
+        UserDefaults.standard.set(prof, forKey: "profilePath")
+        // záložka Profil sa otvorila skôr, než sme poznali tvoje meno: načítaj ju teraz
+        if let wv = webViews[.profile], paths[.profile] == "/" {
+            wv.load(URLRequest(url: rootURL(.profile)))
         }
     }
 
-    // MARK: Gestá od okraja: prepínanie záložiek ako v apke Instagramu
+    @objc private func pullToRefresh(_ sender: UIRefreshControl) {
+        (sender.superview?.superview as? WKWebView)?.reload()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { sender.endRefreshing() }
+    }
+
+    // MARK: Gestá od okraja – prepínanie záložiek ako v apke Instagramu
 
     private func setupSwipes() {
         let left = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgePan(_:)))
@@ -762,7 +839,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         right.edges = .right
         for g in [left, right] {
             g.delegate = self
-            webView.addGestureRecognizer(g)
+            container.addGestureRecognizer(g)
         }
     }
 
@@ -773,14 +850,15 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     private func swipeTarget(fromLeftEdge: Bool) -> SwipeTarget? {
         if inStories || keyboardVisible { return nil }
-        if currentPath.hasPrefix("/direct/t/") {
-            return fromLeftEdge ? .tab(.messages) : nil       // z chatu späť na zoznam chatov
-        }
-        guard let tab = currentTab else {
-            return (fromLeftEdge && webView.canGoBack) ? .back : nil
+        let path = paths[currentTab] ?? "/"
+        let wv = webViews[currentTab]
+        // nie si na začiatku záložky (chat, cudzí profil, príspevok): zľava = späť
+        if path != normalized(rootURL(currentTab)) || path.hasPrefix("/direct/t/") {
+            if fromLeftEdge && (wv?.canGoBack == true || path.hasPrefix("/direct/t/")) { return .backInPlace }
+            if fromLeftEdge { return nil }
         }
         let all = AppTab.allCases
-        guard let i = all.firstIndex(of: tab) else { return nil }
+        guard let i = all.firstIndex(of: currentTab) else { return nil }
         let j = fromLeftEdge ? i - 1 : i + 1
         guard all.indices.contains(j) else { return nil }
         return .tab(all[j])
@@ -794,96 +872,126 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     @objc private func edgePan(_ g: UIScreenEdgePanGestureRecognizer) {
         let fromLeft = g.edges == .left
-        let width = max(webView.bounds.width, 1)
-        let tx = g.translation(in: webView).x
-        let vx = g.velocity(in: webView).x
+        let width = max(container.bounds.width, 1)
         let direction: CGFloat = fromLeft ? 1 : -1
-        let target = swipeTarget(fromLeftEdge: fromLeft)
+        let tx = g.translation(in: container).x
+        let vx = g.velocity(in: container).x
+        guard let current = webViews[currentTab] else { return }
 
         switch g.state {
         case .began:
-            if inStories || keyboardVisible { return }
-            beginSwipe()
+            guard !inStories, !keyboardVisible else { return }
+            panTarget = swipeTarget(fromLeftEdge: fromLeft)
+            switch panTarget {
+            case .tab(let t)?:
+                let incoming = webView(for: t)
+                incoming.isHidden = false
+                incoming.transform = CGAffineTransform(translationX: -direction * width, y: 0)
+                panIncoming = incoming
+            case .backInPlace?:
+                if let snap = current.snapshotView(afterScreenUpdates: false) {
+                    let cover = UIView(frame: container.bounds)
+                    cover.backgroundColor = .black
+                    snap.frame = container.bounds
+                    snap.layer.shadowColor = UIColor.black.cgColor
+                    snap.layer.shadowOpacity = 0.5
+                    snap.layer.shadowRadius = 20
+                    container.addSubview(cover)
+                    container.addSubview(snap)
+                    panCover = cover
+                    panSnapshot = snap
+                }
+            case nil:
+                break
+            }
+
         case .changed:
             var x = tx * direction > 0 ? tx : 0
-            if target == nil { x = rubberband(x, width) }
-            swipeSnapshot?.transform = CGAffineTransform(translationX: x, y: 0)
+            if panTarget == nil { x = rubberband(x, width) }
+            if let snap = panSnapshot {
+                snap.transform = CGAffineTransform(translationX: x, y: 0)
+            } else {
+                current.transform = CGAffineTransform(translationX: x, y: 0)
+                panIncoming?.transform = CGAffineTransform(translationX: x - direction * width, y: 0)
+            }
+
         case .ended, .cancelled, .failed:
             let progress = tx * direction / width
-            let commit = target != nil && g.state == .ended && (progress > 0.3 || vx * direction > 500)
-            finishSwipe(commit: commit, direction: direction, velocity: vx, target: target)
+            let commit = panTarget != nil && g.state == .ended && (progress > 0.3 || vx * direction > 500)
+            finishPan(commit: commit, direction: direction, velocity: vx, current: current)
+
         default:
             break
         }
     }
 
-    private func beginSwipe() {
-        guard swipeSnapshot == nil, let snap = webView.snapshotView(afterScreenUpdates: false) else { return }
-        let cover = UIView(frame: webView.bounds)
-        cover.backgroundColor = .black
-        snap.frame = webView.bounds
-        snap.layer.shadowColor = UIColor.black.cgColor
-        snap.layer.shadowOpacity = 0.5
-        snap.layer.shadowRadius = 20
-        webView.addSubview(cover)
-        webView.addSubview(snap)
-        swipeCover = cover
-        swipeSnapshot = snap
-    }
+    private func finishPan(commit: Bool, direction: CGFloat, velocity: CGFloat, current: WKWebView) {
+        let width = container.bounds.width
+        let target = panTarget
+        let incoming = panIncoming
+        let snap = panSnapshot
+        let cover = panCover
+        panTarget = nil
+        panIncoming = nil
+        panSnapshot = nil
+        panCover = nil
 
-    private func finishSwipe(commit: Bool, direction: CGFloat, velocity: CGFloat, target: SwipeTarget?) {
-        guard let snap = swipeSnapshot else { return }
-        let cover = swipeCover
-        swipeSnapshot = nil
-        swipeCover = nil
-        let width = webView.bounds.width
-        let current = snap.transform.tx
-
-        if commit, let target = target {
-            let remaining = max(width - abs(current), 1)
-            // obsah pokračuje presne rýchlosťou prsta, pružina bez odskoku
-            UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 1,
-                           initialSpringVelocity: abs(velocity) / remaining,
-                           options: [.allowUserInteraction, .beginFromCurrentState]) {
-                snap.transform = CGAffineTransform(translationX: direction * width, y: 0)
-            } completion: { _ in
-                snap.removeFromSuperview()
-            }
-            switch target {
-            case .tab(let t): go(t)
-            case .back: webView.goBack()
-            }
-            UIView.animate(withDuration: 0.25, delay: 0.3, options: [.allowUserInteraction]) {
-                cover?.alpha = 0
-            } completion: { _ in
-                cover?.removeFromSuperview()
-            }
-        } else {
-            UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
-                           options: [.allowUserInteraction, .beginFromCurrentState]) {
-                snap.transform = .identity
-            } completion: { _ in
-                snap.removeFromSuperview()
-                cover?.removeFromSuperview()
-            }
+        let moved = snap?.transform.tx ?? current.transform.tx
+        let remaining = max(width - abs(moved), 1)
+        // pokračuje presne rýchlosťou prsta, pružina bez odskoku
+        let springVelocity = commit ? abs(velocity) / remaining : 0
+        func spring(_ animations: @escaping () -> Void, _ completion: @escaping () -> Void) {
+            UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 1,
+                           initialSpringVelocity: springVelocity,
+                           options: [.allowUserInteraction, .beginFromCurrentState],
+                           animations: animations,
+                           completion: { _ in completion() })
         }
-    }
 
-    func receive(_ message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], let prof = body["profil"] as? String else { return }
-        profilePath = prof
-        UserDefaults.standard.set(prof, forKey: "profilePath")
-        updateTab(for: webView.url)
-    }
+        switch (commit, target) {
+        case (true, .tab(let t)?):
+            UISelectionFeedbackGenerator().selectionChanged()
+            currentTab = t
+            refreshActiveState()
+            spring({
+                current.transform = CGAffineTransform(translationX: direction * width, y: 0)
+                incoming?.transform = .identity
+            }, {
+                current.isHidden = true
+                current.transform = .identity
+                if let incoming = incoming { self.container.bringSubviewToFront(incoming) }
+            })
 
-    @objc private func pullToRefresh(_ sender: UIRefreshControl) {
-        webView.reload()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { sender.endRefreshing() }
-    }
+        case (true, .backInPlace?):
+            let path = paths[currentTab] ?? "/"
+            if current.canGoBack {
+                current.goBack()
+            } else if path.hasPrefix("/direct/t/") {
+                current.load(URLRequest(url: rootURL(.messages)))
+            }
+            spring({
+                snap?.transform = CGAffineTransform(translationX: direction * width, y: 0)
+            }, {
+                snap?.removeFromSuperview()
+            })
+            UIView.animate(withDuration: 0.25, delay: 0.3, options: [.allowUserInteraction], animations: {
+                cover?.alpha = 0
+            }, completion: { _ in
+                cover?.removeFromSuperview()
+            })
 
-    func handle(_ url: URL) {
-        let target = (url.host == "home") ? Self.home : Self.inbox
-        webView.load(URLRequest(url: target))
+        default:
+            spring({
+                current.transform = .identity
+                snap?.transform = .identity
+                incoming?.transform = CGAffineTransform(translationX: -direction * width, y: 0)
+            }, {
+                incoming?.isHidden = true
+                incoming?.transform = .identity
+                snap?.removeFromSuperview()
+                cover?.removeFromSuperview()
+            })
+        }
     }
 
     private func isInstagram(_ url: URL) -> Bool {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      1.6
+// @version      1.7
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -113,10 +113,43 @@
   }
 
   // ===== Téma a typ stránky =====
+  // V Apple štýle majú niektoré časti príspevku (lajky, komentáre, popis) vlastné čierne pozadie,
+  // ktoré v karte vyzerá ako rámček. Také pozadia spriehľadníme, aby karta bola jeden celok.
+  const spriehladnene = new Set();
+  let skontrolovane = new WeakSet();
+
+  function jeTmavePozadie(farba) {
+    const m = farba && farba.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+    return !!m && +m[1] < 40 && +m[2] < 40 && +m[3] < 40;
+  }
+
+  function zjednotKarty() {
+    document.querySelectorAll('main article').forEach((clanok) => {
+      clanok.querySelectorAll('div, section, footer, header, ul, li, span').forEach((el) => {
+        if (skontrolovane.has(el)) return;
+        skontrolovane.add(el);
+        if (jeTmavePozadie(getComputedStyle(el).backgroundColor)) {
+          el.style.setProperty('background-color', 'transparent', 'important');
+          spriehladnene.add(el);
+        }
+      });
+    });
+  }
+
+  function zrusZjednotenie() {
+    spriehladnene.forEach((el) => el.style.removeProperty('background-color'));
+    spriehladnene.clear();
+    skontrolovane = new WeakSet();
+  }
+
   function uplatniTemu() {
     const html = document.documentElement;
-    html.classList.toggle('igclean-apple', window.__igcleanApple === true);
+    const apple = window.__igcleanApple === true;
+    const bolo = html.classList.contains('igclean-apple');
+    html.classList.toggle('igclean-apple', apple);
     html.classList.toggle('igclean-profile', jeProfil());
+    if (apple) zjednotKarty();
+    else if (bolo) zrusZjednotenie();
   }
   window.addEventListener('igclean-theme', () => uplatniTemu());
 
