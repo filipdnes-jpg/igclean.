@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      1.5
+// @version      1.6
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -45,6 +45,30 @@
     html, body { background-color: #000 !important; }
     html.igclean-limit main article { display: none !important; }
     a:focus, button:focus, [role="button"]:focus, [role="link"]:focus { outline: none !important; box-shadow: none !important; }
+
+    /* ===== Apple štýl (zapína sa v nastaveniach apky) ===== */
+    html.igclean-apple body, html.igclean-apple input, html.igclean-apple textarea, html.igclean-apple button {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif !important;
+      -webkit-font-smoothing: antialiased;
+    }
+    /* príspevky ako zaoblené karty */
+    html.igclean-apple main article {
+      width: auto !important; max-width: calc(100% - 24px) !important;
+      margin: 12px auto !important; background: #1c1c1e !important;
+      border-radius: 22px !important; overflow: hidden !important; border: 0 !important;
+    }
+    /* vyhľadávacie a textové polia */
+    html.igclean-apple input[type="text"], html.igclean-apple input[type="search"], html.igclean-apple input:not([type]) {
+      border-radius: 12px !important; background-color: #1c1c1e !important; border: 0 !important;
+    }
+    /* mriežka príspevkov na profile so zaoblenými rohmi */
+    html.igclean-apple.igclean-profile main a[href*="/p/"], html.igclean-apple.igclean-profile main a[href*="/reel/"] {
+      border-radius: 10px !important; overflow: hidden !important;
+    }
+    /* čísla na profile v karte */
+    html.igclean-apple .igclean-stats {
+      background: #1c1c1e !important; border-radius: 16px !important;
+    }
   `;
   function vlozZakladneCss() {
     if (document.getElementById('igclean-zaklad')) return;
@@ -87,6 +111,14 @@
       el.style.setProperty('display', 'none', 'important');
     }
   }
+
+  // ===== Téma a typ stránky =====
+  function uplatniTemu() {
+    const html = document.documentElement;
+    html.classList.toggle('igclean-apple', window.__igcleanApple === true);
+    html.classList.toggle('igclean-profile', jeProfil());
+  }
+  window.addEventListener('igclean-theme', () => uplatniTemu());
 
   // ===== Limit: feed preč, ostane oznam =====
   function uplatniLimit() {
@@ -182,6 +214,7 @@
   function prejdiStranku() {
     vlozZakladneCss();
     spracujSpodnuListu();
+    uplatniTemu();
     odstranBanner();
     uplatniLimit();
     skryMriezku();
@@ -260,9 +293,13 @@
     let kontajner = statistiky[0];
     statistiky.forEach((s) => { kontajner = spolocnyPredok(kontajner, s); });
     if (!kontajner) return;
+    kontajner.classList.add('igclean-stats');
+    const apple = window.__igcleanApple === true;
     nastav(kontajner, { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'nowrap',
-      'justify-content': 'space-between', 'align-items': 'flex-start', width: '100%',
-      'max-width': '100%', 'box-sizing': 'border-box', 'padding-right': '16px', 'margin': '0' });
+      'justify-content': 'space-between', 'align-items': 'flex-start',
+      width: apple ? 'calc(100% - 16px)' : '100%',
+      'max-width': '100%', 'box-sizing': 'border-box',
+      padding: apple ? '10px 4px' : '0 16px 0 0', margin: '0' });
 
     const polozky = new Set();
     statistiky.forEach((s) => {

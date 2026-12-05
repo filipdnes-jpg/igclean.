@@ -54,16 +54,18 @@ enum AppTab: String, CaseIterable {
 struct RootView: View {
     @ObservedObject var model: WebModel
     @State private var showLimitSheet = false
+    @State private var showSettings = false
 
     var body: some View {
         // Lišta je sklo nad Instagramom. Len v otvorenom chate je pod obsahom,
-        // aby nezakrývala pole na písanie správy.
-        let glass = model.barOverContent && !model.keyboardVisible
+        // aby nezakrývala pole na písanie správy. V stories lišta nie je vôbec.
+        let showBar = !model.keyboardVisible && !model.inStories
+        let glass = (model.barOverContent && showBar) || model.inStories
         ZStack(alignment: .bottom) {
             ZStack(alignment: .top) {
                 WebContainer(webView: model.webView)
                     .ignoresSafeArea(.container, edges: glass ? .bottom : [])
-                if model.currentTab == .home && !model.keyboardVisible {
+                if model.currentTab == .home && showBar {
                     TimerPill(remaining: model.remainingMinutes, reached: model.limitReached) {
                         showLimitSheet = true
                     }
@@ -71,9 +73,13 @@ struct RootView: View {
                     .transition(.opacity)
                 }
             }
-            .padding(.bottom, (glass || model.keyboardVisible) ? 0 : WebModel.barHeight)
-            if !model.keyboardVisible {
-                TabBar(current: model.currentTab, onSelect: { tab in model.go(tab) }, onSaved: { model.openSaved() })
+            .padding(.bottom, (glass || !showBar) ? 0 : WebModel.barHeight)
+            .sheet(isPresented: $showSettings) { SettingsView(model: model) }
+            if showBar {
+                TabBar(current: model.currentTab,
+                       onSelect: { tab in model.go(tab) },
+                       onSaved: { model.openSaved() },
+                       onSettings: { showSettings = true })
                     .padding(.horizontal, 16)
                     .padding(.bottom, 2)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -81,6 +87,7 @@ struct RootView: View {
         }
         .background(Color.black.ignoresSafeArea())
         .animation(.spring(response: 0.3, dampingFraction: 1), value: model.keyboardVisible)
+        .animation(.spring(response: 0.3, dampingFraction: 1), value: model.inStories)
         .animation(.easeOut(duration: 0.15), value: model.currentTab)
         .sheet(isPresented: $showLimitSheet) {
             LimitSheet(model: model)
@@ -109,6 +116,7 @@ struct TabBar: View {
     let current: AppTab?
     let onSelect: (AppTab) -> Void
     let onSaved: () -> Void
+    let onSettings: () -> Void
     @Namespace private var ns
 
     var body: some View {
@@ -119,6 +127,7 @@ struct TabBar: View {
                     .contextMenu {
                         if tab == .profile {
                             Button { onSaved() } label: { Label("Uložené", systemImage: "bookmark") }
+                            Button { onSettings() } label: { Label("Nastavenia apky", systemImage: "gearshape") }
                         }
                     }
                     .accessibilityLabel(tab.title)
@@ -257,6 +266,7 @@ struct LimitSheet: View {
     @State private var wrong = false
     @State private var shake: CGFloat = 0
     @State private var justAdded = false
+    @State private var showSettings = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -270,8 +280,20 @@ struct LimitSheet: View {
         .padding(.horizontal, 24)
         .padding(.top, 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay(alignment: .topTrailing) {
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Nastavenia apky")
+            .padding(.top, 10)
+            .padding(.trailing, 10)
+        }
         .background(Color(white: 0.08).ignoresSafeArea())
         .animation(.spring(response: 0.35, dampingFraction: 1), value: problem?.text)
+        .sheet(isPresented: $showSettings) { SettingsView(model: model) }
     }
 
     private var overview: some View {
@@ -397,6 +419,49 @@ struct LimitSheet: View {
     }
 }
 
+// MARK: - Nastavenia
+
+struct SettingsView: View {
+    @ObservedObject var model: WebModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    Toggle("Apple štýl", isOn: $model.appleStyle)
+                } header: {
+                    Text("Vzhľad")
+                } footer: {
+                    Text("Príspevky v zaoblených kartách, systémové písmo iPhonu a čísla na profile v karte. Vypni, ak chceš Instagram v pôvodnom vzhľade.")
+                }
+                Section {
+                    LabeledContent("Denný limit", value: "\(UsageTracker.baseMinutes) min")
+                    LabeledContent("Použité dnes", value: "\(model.usedMinutes) min")
+                    LabeledContent("Pridané minúty dnes", value: "\(model.bonusesToday) z \(UsageTracker.maxBonuses)")
+                } header: {
+                    Text("Čas")
+                }
+                Section {
+                    Text("Potiahni prstom od okraja obrazovky a prepneš sa na vedľajšiu záložku: Domov · Správy · Hľadať · Profil. V chate ťa potiahnutie od ľavého okraja vráti na zoznam chatov.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                } header: {
+                    Text("Gestá")
+                }
+            }
+            .navigationTitle("Nastavenia")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Hotovo") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
 // MARK: - Denný limit používania
 
 final class UsageTracker {
@@ -476,7 +541,12 @@ final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
 
 // MARK: - Web a logika
 
-final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
+enum SwipeTarget {
+    case tab(AppTab)
+    case back
+}
+
+final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
     static let home = URL(string: "https://www.instagram.com/")!
     static let inbox = URL(string: "https://www.instagram.com/direct/inbox/")!
     static let search = URL(string: "https://www.instagram.com/explore/")!
@@ -494,6 +564,20 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         didSet { updateInsets() }
     }
     @Published var keyboardVisible = false
+    @Published var inStories = false {
+        didSet { updateInsets() }
+    }
+    @Published var appleStyle: Bool = (UserDefaults.standard.object(forKey: "appleStyle") as? Bool) ?? true {
+        didSet {
+            UserDefaults.standard.set(appleStyle, forKey: "appleStyle")
+            reinstallScripts()
+            let js = "window.__igcleanApple = \(appleStyle ? "true" : "false"); window.dispatchEvent(new Event('igclean-theme'));"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+    private var currentPath = "/"
+    private var swipeSnapshot: UIView?
+    private var swipeCover: UIView?
     @Published var remainingMinutes = UsageTracker.baseMinutes
     @Published var usedMinutes = 0
     @Published var limitMinutes = UsageTracker.baseMinutes
@@ -523,7 +607,8 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         let controller = WKUserContentController()
         let initialTracker = UsageTracker()
         initialTracker.resetBonusesOnce(tag: "v8")
-        Self.installScripts(controller, script: script, limit: initialTracker.limitReached)
+        let initialApple = (UserDefaults.standard.object(forKey: "appleStyle") as? Bool) ?? true
+        Self.installScripts(controller, script: script, limit: initialTracker.limitReached, apple: initialApple)
         config.userContentController = controller
 
         webView = WKWebView(frame: .zero, configuration: config)
@@ -533,7 +618,8 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        webView.allowsBackForwardNavigationGestures = true   // potiahnutie z okraja = späť
+        webView.allowsBackForwardNavigationGestures = false  // gestá od okraja riešime sami (prepínanie záložiek)
+        setupSwipes()
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
@@ -571,19 +657,24 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         usage.start()
     }
 
-    private static func installScripts(_ controller: WKUserContentController, script: String, limit: Bool) {
+    private static func installScripts(_ controller: WKUserContentController, script: String, limit: Bool, apple: Bool) {
         controller.removeAllUserScripts()
-        let flag = "window.__igcleanLimit = \(limit ? "true" : "false");"
+        let flag = "window.__igcleanLimit = \(limit ? "true" : "false"); window.__igcleanApple = \(apple ? "true" : "false");"
         controller.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     private func applyLimit(_ reached: Bool) {
         // pre ďalšie načítané stránky
-        Self.installScripts(webView.configuration.userContentController, script: mainScript, limit: reached)
+        reinstallScripts()
         // pre stránku, ktorá je práve otvorená
         let js = "window.__igcleanLimit = \(reached ? "true" : "false"); window.dispatchEvent(new Event('igclean-limit'));"
         webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    private func reinstallScripts() {
+        Self.installScripts(webView.configuration.userContentController, script: mainScript,
+                            limit: usage.limitReached, apple: appleStyle)
     }
 
     private func refreshStats() {
@@ -636,7 +727,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     // obsah sa dá doscrollovať až nad sklenenú lištu
     private func updateInsets() {
-        let bottom: CGFloat = barOverContent ? Self.barHeight : 0   // spodný okraj iPhonu pridá WebKit sám
+        let bottom: CGFloat = (barOverContent && !inStories) ? Self.barHeight : 0   // spodný okraj iPhonu pridá WebKit sám
         webView.scrollView.contentInset.bottom = bottom
         webView.scrollView.verticalScrollIndicatorInsets.bottom = bottom
     }
@@ -644,8 +735,11 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     private func updateTab(for url: URL?) {
         var path = url?.path ?? "/"
         if !path.hasSuffix("/") { path += "/" }
+        currentPath = path
         let inThread = path.hasPrefix("/direct/t/")
         if barOverContent == inThread { barOverContent = !inThread }
+        let stories = path.hasPrefix("/stories/")
+        if inStories != stories { inStories = stories }
         if path == "/" {
             currentTab = .home
         } else if path.hasPrefix("/explore") {
@@ -656,6 +750,122 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             currentTab = .profile
         } else {
             currentTab = nil
+        }
+    }
+
+    // MARK: Gestá od okraja: prepínanie záložiek ako v apke Instagramu
+
+    private func setupSwipes() {
+        let left = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgePan(_:)))
+        left.edges = .left
+        let right = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgePan(_:)))
+        right.edges = .right
+        for g in [left, right] {
+            g.delegate = self
+            webView.addGestureRecognizer(g)
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    private func swipeTarget(fromLeftEdge: Bool) -> SwipeTarget? {
+        if inStories || keyboardVisible { return nil }
+        if currentPath.hasPrefix("/direct/t/") {
+            return fromLeftEdge ? .tab(.messages) : nil       // z chatu späť na zoznam chatov
+        }
+        guard let tab = currentTab else {
+            return (fromLeftEdge && webView.canGoBack) ? .back : nil
+        }
+        let all = AppTab.allCases
+        guard let i = all.firstIndex(of: tab) else { return nil }
+        let j = fromLeftEdge ? i - 1 : i + 1
+        guard all.indices.contains(j) else { return nil }
+        return .tab(all[j])
+    }
+
+    // pri okraji (žiadna ďalšia záložka) obsah len jemne povolí, ako guma
+    private func rubberband(_ x: CGFloat, _ dimension: CGFloat) -> CGFloat {
+        let c: CGFloat = 0.55
+        return (x * dimension * c) / (dimension + c * abs(x))
+    }
+
+    @objc private func edgePan(_ g: UIScreenEdgePanGestureRecognizer) {
+        let fromLeft = g.edges == .left
+        let width = max(webView.bounds.width, 1)
+        let tx = g.translation(in: webView).x
+        let vx = g.velocity(in: webView).x
+        let direction: CGFloat = fromLeft ? 1 : -1
+        let target = swipeTarget(fromLeftEdge: fromLeft)
+
+        switch g.state {
+        case .began:
+            if inStories || keyboardVisible { return }
+            beginSwipe()
+        case .changed:
+            var x = tx * direction > 0 ? tx : 0
+            if target == nil { x = rubberband(x, width) }
+            swipeSnapshot?.transform = CGAffineTransform(translationX: x, y: 0)
+        case .ended, .cancelled, .failed:
+            let progress = tx * direction / width
+            let commit = target != nil && g.state == .ended && (progress > 0.3 || vx * direction > 500)
+            finishSwipe(commit: commit, direction: direction, velocity: vx, target: target)
+        default:
+            break
+        }
+    }
+
+    private func beginSwipe() {
+        guard swipeSnapshot == nil, let snap = webView.snapshotView(afterScreenUpdates: false) else { return }
+        let cover = UIView(frame: webView.bounds)
+        cover.backgroundColor = .black
+        snap.frame = webView.bounds
+        snap.layer.shadowColor = UIColor.black.cgColor
+        snap.layer.shadowOpacity = 0.5
+        snap.layer.shadowRadius = 20
+        webView.addSubview(cover)
+        webView.addSubview(snap)
+        swipeCover = cover
+        swipeSnapshot = snap
+    }
+
+    private func finishSwipe(commit: Bool, direction: CGFloat, velocity: CGFloat, target: SwipeTarget?) {
+        guard let snap = swipeSnapshot else { return }
+        let cover = swipeCover
+        swipeSnapshot = nil
+        swipeCover = nil
+        let width = webView.bounds.width
+        let current = snap.transform.tx
+
+        if commit, let target = target {
+            let remaining = max(width - abs(current), 1)
+            // obsah pokračuje presne rýchlosťou prsta, pružina bez odskoku
+            UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 1,
+                           initialSpringVelocity: abs(velocity) / remaining,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                snap.transform = CGAffineTransform(translationX: direction * width, y: 0)
+            } completion: { _ in
+                snap.removeFromSuperview()
+            }
+            switch target {
+            case .tab(let t): go(t)
+            case .back: webView.goBack()
+            }
+            UIView.animate(withDuration: 0.25, delay: 0.3, options: [.allowUserInteraction]) {
+                cover?.alpha = 0
+            } completion: { _ in
+                cover?.removeFromSuperview()
+            }
+        } else {
+            UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                snap.transform = .identity
+            } completion: { _ in
+                snap.removeFromSuperview()
+                cover?.removeFromSuperview()
+            }
         }
     }
 
