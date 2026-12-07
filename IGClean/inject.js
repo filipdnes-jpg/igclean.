@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.6
+// @version      2.7
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -433,7 +433,9 @@
     #igclean-sexo .s-row.nove .s-txt span { font-weight: 700; opacity: 1; }
     #igclean-sexo .s-row { transition: transform 420ms cubic-bezier(.2,.9,.3,1); }
     @media (prefers-reduced-motion: reduce) { #igclean-sexo .s-row { transition: none; } }
-    #igclean-sexo .s-jelly { position: absolute; left: 0; right: 0; top: 0; height: 46%; pointer-events: none; will-change: transform, opacity; }
+    #igclean-sexo .s-meniny { margin-top: 6px; max-width: 46vw; font-weight: 400; letter-spacing: 0.02em; opacity: 0.6; text-transform: none; }
+    #igclean-sexo .s-meniny:empty { display: none; }
+    #igclean-sexo .s-jelly { position: absolute; left: 0; right: 0; top: 0; height: 46%; pointer-events: none; will-change: opacity; }
     #igclean-sexo .s-jelly canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
     #igclean-sexo .s-scroll { z-index: 1; }
     #igclean-sexo .s-date { position: absolute; top: 18px; left: 26px; display: flex; flex-direction: column; gap: 2px; font-size: 11px;
@@ -505,6 +507,8 @@
     spat: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>'
   };
 
+  // slovenský menný kalendár (dáta: jozefgrencik/slovak-name-days, MIT)
+  const MENINY = {"1-2":"Alexandra, Sandra, Karina","1-3":"Daniela","1-4":"Drahoslav","1-5":"Andrea, Artur","1-6":"Antónia","1-7":"Bohuslava, Atila","1-8":"Severín","1-9":"Alexej, Alex, Alexia","1-10":"Daša","1-11":"Malvína","1-12":"Ernest, Ernestína","1-13":"Rastislav","1-14":"Radovan, Radovana","1-15":"Dobroslav, Dobroslava","1-16":"Kristína","1-17":"Nataša","1-18":"Bohdana","1-19":"Mário, Sára, Zara","1-20":"Dalibor, Sebastián, Fabián","1-21":"Vincent","1-22":"Zora, Zoran, Auróra","1-23":"Miloš","1-24":"Timotej, Timon, Tímea","1-25":"Gejza","1-26":"Tamara","1-27":"Bohuš","1-28":"Alfonz","1-29":"Gašpar","1-30":"Ema","1-31":"Emil","2-1":"Tatiana, Táňa","2-2":"Erich, Erik, Erika","2-3":"Blažej","2-4":"Veronika","2-5":"Agáta","2-6":"Dorota","2-7":"Vanda","2-8":"Zoja","2-9":"Zdeno, Zdenko, Ronald","2-10":"Gabriela","2-11":"Dezider","2-12":"Perla","2-13":"Arpád","2-14":"Valentín","2-15":"Pravoslav","2-16":"Ida, Liana","2-17":"Miloslava","2-18":"Jaromír, Jaromíra","2-19":"Vlasta","2-20":"Lívia, Aladár","2-21":"Eleonóra","2-22":"Etela","2-23":"Roman, Romana","2-24":"Matej, Matiáš, Matias","2-25":"Frederik, Frederika","2-26":"Viktor","2-27":"Alexander","2-28":"Zlatica","2-29":"Radomír","3-1":"Albín","3-2":"Anežka","3-3":"Bohumil, Bohumila","3-4":"Kazimír","3-5":"Fridrich","3-6":"Radoslav, Radoslava","3-7":"Tomáš","3-8":"Alan, Alana","3-9":"Františka","3-10":"Branislav, Bronislav, Bruno","3-11":"Angela, Angelika","3-12":"Gregor","3-13":"Vlastimil, Letícia","3-14":"Matilda","3-15":"Svetlana","3-16":"Boleslav","3-17":"Ľubica","3-18":"Eduard","3-19":"Jozef","3-20":"Víťazoslav","3-21":"Blahoslav","3-22":"Beňadik, Benedikt","3-23":"Adrián","3-24":"Gabriel","3-25":"Marián","3-26":"Emanuel","3-27":"Alena","3-28":"Soňa","3-29":"Miroslav","3-30":"Vieroslava","3-31":"Benjamín","4-1":"Hugo","4-2":"Zita","4-3":"Richard","4-4":"Izidor","4-5":"Miroslava","4-6":"Irena","4-7":"Zoltán","4-8":"Albert","4-9":"Milena","4-10":"Igor","4-11":"Július","4-12":"Estera","4-13":"Aleš","4-14":"Justín, Justína","4-15":"Fedor","4-16":"Dana, Danica","4-17":"Rudolf","4-18":"Valér","4-19":"Jela","4-20":"Marcel","4-21":"Ervín","4-22":"Slavomír","4-23":"Vojtech","4-24":"Juraj","4-25":"Marek, Marko, Markus","4-26":"Jaroslava","4-27":"Jaroslav","4-28":"Jarmila","4-29":"Leo, Lea","4-30":"Anastázia","5-2":"Žigmund","5-3":"Galina","5-4":"Florián","5-5":"Lesana, Lesia","5-6":"Hermína","5-7":"Monika","5-8":"Ingrida","5-9":"Roland","5-10":"Viktória","5-11":"Blažena","5-12":"Pankrác","5-13":"Servác","5-14":"Bonifác","5-15":"Žofia, Sofia","5-16":"Svetozár","5-17":"Gizela","5-18":"Viola","5-19":"Gertrúda","5-20":"Bernard","5-21":"Zina","5-22":"Júlia, Juliána, Rita","5-23":"Želmíra","5-24":"Ela, Vanesa","5-25":"Urban","5-26":"Dušan","5-27":"Iveta","5-28":"Viliam","5-29":"Vilma","5-30":"Ferdinand","5-31":"Petrana, Petronela, Nela","6-1":"Žaneta","6-2":"Oxana, Xénia","6-3":"Karolína, Kevin","6-4":"Lenka","6-5":"Laura","6-6":"Norbert","6-7":"Róbert","6-8":"Medard","6-9":"Stanislava","6-10":"Margaréta, Gréta","6-11":"Jesika","6-12":"Zlatko","6-13":"Anton","6-14":"Vasil","6-15":"Vít","6-16":"Bianka, Blanka","6-17":"Adolf","6-18":"Vratislav","6-19":"Alfréd","6-20":"Valéria","6-21":"Alojz","6-22":"Paulína, Paula, Pavla","6-23":"Sidónia","6-24":"Ján","6-25":"Olívia, Tadeáš","6-26":"Adriána","6-27":"Ladislav, Ladislava","6-28":"Beáta","6-29":"Peter, Pavol, Petra","6-30":"Melánia","7-1":"Diana","7-2":"Berta","7-3":"Miloslav","7-4":"Prokop","7-5":"Cyril, Metod","7-6":"Patrik, Patrícia","7-7":"Oliver","7-8":"Ivan","7-9":"Lujza","7-10":"Amália","7-11":"Milota","7-12":"Nina","7-13":"Margita","7-14":"Kamil, Lara","7-15":"Henrich","7-16":"Drahomír, Drahomíra","7-17":"Bohuslav","7-18":"Kamila","7-19":"Šarlota, Dušana","7-20":"Eliáš, Iľja, Eliána","7-21":"Daniel","7-22":"Magdaléna","7-23":"Oľga","7-24":"Vladimír","7-25":"Jakub, Timur","7-26":"Anna, Hana, Aneta","7-27":"Božena","7-28":"Krištof","7-29":"Marta","7-30":"Libuša","7-31":"Ignác","8-1":"Božidara","8-2":"Gustáv","8-3":"Jerguš","8-4":"Dominik, Dominika","8-5":"Hortenzia","8-6":"Jozefína","8-7":"Štefánia","8-8":"Oskar","8-9":"Ľubomíra","8-10":"Vavrinec","8-11":"Zuzana","8-12":"Darina, Dárius, Dária","8-13":"Ľubomír","8-14":"Mojmír","8-15":"Marcela","8-16":"Leonard","8-17":"Milica","8-18":"Elena, Helena","8-19":"Lýdia","8-20":"Anabela, Bela","8-21":"Jana, Johana, Noema","8-22":"Tichomír","8-23":"Filip","8-24":"Bartolomej","8-25":"Ľudovít","8-26":"Samuel","8-27":"Silvia","8-28":"Augustín","8-29":"Nikola, Nikolaj, Nikoleta","8-30":"Ružena","8-31":"Nora","9-1":"Drahoslava","9-2":"Linda, Rebeka","9-3":"Belo","9-4":"Rozália","9-5":"Regína","9-6":"Alica","9-7":"Marianna","9-8":"Miriama","9-9":"Martina","9-10":"Oleg","9-11":"Bystrík","9-12":"Mária, Mia","9-13":"Ctibor, Tobiáš, Tobias","9-14":"Ľudomil, Radka","9-15":"Jolana","9-16":"Ľudmila","9-17":"Olympia, Melisa","9-18":"Eugénia","9-19":"Konštantín","9-20":"Ľuboslav, Ľuboslava","9-21":"Matúš","9-22":"Móric","9-23":"Zdenka","9-24":"Ľubor, Ľuboš","9-25":"Vladislav","9-26":"Edita","9-27":"Cyprián, Damián","9-28":"Václav","9-29":"Michal, Michael, Michaela","9-30":"Jarolím","10-1":"Arnold","10-2":"Levoslav","10-3":"Stela","10-4":"František","10-5":"Viera","10-6":"Natália","10-7":"Eliška, Elisa","10-8":"Brigita","10-9":"Dionýz","10-10":"Slavomíra","10-11":"Valentína","10-12":"Maximilián, Maxim, Max","10-13":"Koloman","10-14":"Boris","10-15":"Terézia, Tereza","10-16":"Vladimíra","10-17":"Hedviga","10-18":"Lukáš","10-19":"Kristián","10-20":"Vendelín","10-21":"Uršuľa","10-22":"Sergej","10-23":"Alojzia","10-24":"Kvetoslava","10-25":"Aurel","10-26":"Demeter","10-27":"Sabína","10-28":"Dobromila","10-29":"Klára, Kiara","10-30":"Šimon, Simon, Simona","10-31":"Aurélia","11-1":"Denis, Denisa","11-3":"Hubert","11-4":"Karol","11-5":"Imrich","11-6":"Renáta","11-7":"René","11-8":"Bohumír","11-9":"Teodor, Teo","11-10":"Tibor","11-11":"Martin, Maroš","11-12":"Svätopluk, Jonáš","11-13":"Stanislav","11-14":"Irma","11-15":"Leopold","11-16":"Agnesa","11-17":"Klaudia","11-18":"Eugen","11-19":"Alžbeta, Liliana","11-20":"Félix","11-21":"Elvíra","11-22":"Cecília","11-23":"Klement","11-24":"Emília","11-25":"Katarína","11-26":"Kornel","11-27":"Milan","11-28":"Henrieta","11-29":"Vratko","11-30":"Andrej, Ondrej, Andreas","12-1":"Edmund","12-2":"Bibiána, Viviána","12-3":"Oldrich","12-4":"Barbora, Barbara","12-5":"Oto","12-6":"Mikuláš, Nikolas","12-7":"Ambróz","12-8":"Marína","12-9":"Izabela","12-10":"Radúz","12-11":"Hilda","12-12":"Otília","12-13":"Lucia","12-14":"Branislava, Bronislava","12-15":"Ivica","12-16":"Albína","12-17":"Kornélia","12-18":"Sláva, Slávka","12-19":"Judita","12-20":"Dagmara","12-21":"Bohdan, Noel","12-22":"Adela","12-23":"Nadežda, Naďa","12-24":"Adam, Eva","12-26":"Štefan","12-27":"Filoména","12-28":"Ivana, Ivona","12-29":"Milada, Nátan","12-30":"Dávid","12-31":"Silvester"};
   let sexoMeduza = null;        // ASCII medúza v prázdnom priestore hore
   let sexo = null;              // naša obrazovka
   let sexoRiadkyData = [];      // všetky doteraz videné chaty, v poradí
@@ -670,7 +674,7 @@
     sexo.innerHTML = `
       <div class="s-jelly" aria-hidden="true"><canvas></canvas></div>
       <div class="s-scroll"><div style="height: 46%"></div><div class="s-list"></div><div style="height: 60%"></div></div>
-      <div class="s-date s-mono"><span>${den}</span><span>${String(d.getDate()).padStart(2, '0')}</span><span>${mesiac}</span></div>
+      <div class="s-date s-mono"><span>${den}</span><span>${String(d.getDate()).padStart(2, '0')}</span><span>${mesiac}</span><span class="s-meniny">${MENINY[(d.getMonth() + 1) + '-' + d.getDate()] || ''}</span></div>
       <div class="s-focus" aria-hidden="true"><span class="t"></span><span class="n s-mono" style="display:none">NOVÉ</span></div>
       <div class="s-scrim"></div>
       <div class="s-pill"><div class="s-me"></div><small class="s-mono">AHOJ</small>
@@ -710,7 +714,7 @@
       });
     }, { passive: true });
 
-    sexoMeduza = vytvorMeduzu(sexo.querySelector('.s-jelly'));
+    sexoMeduza = vytvorMeduzu(sexo.querySelector('.s-jelly'), { domovy: [[.45, .55]], velkost: .13, max: 48 });
     // ťuk do prázdneho priestoru hore = medúza sa odrazí
     scroll.addEventListener('click', (e) => {
       if (sexoMeduza && !e.target.closest('.s-row')) sexoMeduza.tuk(e.clientX, e.clientY);
@@ -907,7 +911,8 @@
   // ===== Medúza: jedna ASCII medúza (podľa šablóny Kurage) =====
   // Kreslí sa do malého skrytého plátna a prevádza na mriežku znakov.
   // =====================================================================
-  function vytvorMeduzu(host) {
+  function vytvorMeduzu(host, opt) {
+    opt = Object.assign({ domovy: [[.42, .5]], velkost: .2, max: 80, fixne: false }, opt || {});
     const canvas = host.querySelector('canvas');
     const ctx = canvas.getContext('2d');
     const off = document.createElement('canvas');
@@ -926,29 +931,33 @@
 
     let W = 0, H = 0, dpr = 1, cw = 8, ch = 12, cols = 0, rows = 0, ow = 0, oh = 0, fs = 9;
     let time = 0, last = 0, acc = 0, raf = 0, boostUntil = 0, scrollY = 0, lastScroll = 0, svetle = false;
-    let jel = null, snow = [];
+    let jels = [], snow = [], fadeY = 0;
     const styles = new Map();
 
-    function anchor(t, c) {
+    function anchor(jel, t, c) {
       const rx = jel.R * (1 - .17 * c), ry = jel.R * .8 * (1 + .1 * c);
       const lx = t.u * rx * (t.arm ? 1 : .95), ly = t.arm ? ry * .05 : -ry * .03 * (1 - Math.abs(t.u));
       const cs = Math.cos(jel.theta), sn = Math.sin(jel.theta);
       return { x: jel.x + lx * cs - ly * sn, y: jel.y + lx * sn + ly * cs };
     }
-    function resetTents() {
+    function resetTents(jel) {
       const hx = Math.sin(jel.theta), hy = -Math.cos(jel.theta);
       for (const t of jel.tents) {
-        const a = anchor(t, 0); t.pts = [];
+        const a = anchor(jel, t, 0); t.pts = [];
         for (let k = 0; k < t.n; k++) { const x = a.x - hx * k * t.seg * jel.R, y = a.y - hy * k * t.seg * jel.R; t.pts.push({ x, y, px: x, py: y }); }
       }
     }
-    function domov() { return { x: W * .42, y: H * .5 }; }
+    function domov(j) { return { x: W * j.dx, y: H * j.dy }; }
     function seed() {
-      const R = clamp(Math.min(W * .2, H * .2), 34, 80), d = domov();
-      jel = { x: d.x, y: d.y, R, vx: 0, vy: 0, theta: -.15, phase: .3, c: 0, rush: false, mix: .35, wander: Math.random() * 100, tents: [] };
-      for (let i = 0; i < 9; i++) jel.tents.push({ u: -.92 + 1.84 * i / 8, n: 15, seg: .25, w0: .075, w1: .022, sw: .6 + Math.random() * .8, seed: Math.random() * 6.28, arm: false, pts: [] });
-      for (const u of [-.3, -.1, .1, .3]) jel.tents.push({ u, n: 10, seg: .2, w0: .17, w1: .05, sw: 1.1 + Math.random() * .5, seed: Math.random() * 6.28, arm: true, pts: [] });
-      resetTents();
+      jels = opt.domovy.map((hd, i) => {
+        const R = clamp(Math.min(W, H) * opt.velkost * (i ? .82 : 1), 24, opt.max);
+        const jel = { dx: hd[0], dy: hd[1], x: W * hd[0], y: H * hd[1], R, vx: 0, vy: 0, theta: i ? .2 : -.15, phase: (.3 + i * .45) % 1, c: 0, rush: false,
+          mix: i ? .75 : .3, wander: Math.random() * 100, tents: [] };
+        for (let k = 0; k < 9; k++) jel.tents.push({ u: -.92 + 1.84 * k / 8, n: 15, seg: .25, w0: .075, w1: .022, sw: .6 + Math.random() * .8, seed: Math.random() * 6.28, arm: false, pts: [] });
+        for (const u of [-.3, -.1, .1, .3]) jel.tents.push({ u, n: 10, seg: .2, w0: .17, w1: .05, sw: 1.1 + Math.random() * .5, seed: Math.random() * 6.28, arm: true, pts: [] });
+        resetTents(jel);
+        return jel;
+      });
       snow = [];
       const n = Math.round(cols * rows / 90);
       for (let i = 0; i < n; i++) snow.push({ x: Math.random() * W, y: Math.random() * H, vy: 3 + Math.random() * 7, vx: (Math.random() - .5) * 3,
@@ -957,7 +966,8 @@
 
     function step(dt) {
       time += dt;
-      const j = jel, d = domov();
+      for (const j of jels) {
+      const d = domov(j);
       j.phase += dt * (1 / 2.6) + (j.rush ? dt * 2.2 : 0);
       if (j.phase >= 1) { j.phase -= 1; j.rush = false; }
       const c = contraction(j.phase), dc = c - j.c; j.c = c;
@@ -972,7 +982,7 @@
       j.theta += (want - j.theta) * Math.min(1, dt * .5);
       const cs = Math.cos(j.theta), sn = Math.sin(j.theta), trail = .42 + .25 * (1 - c), sway = time * 1.5;
       for (const t of j.tents) {
-        const p = t.pts, a = anchor(t, c), seg = t.seg * j.R;
+        const p = t.pts, a = anchor(j, t, c), seg = t.seg * j.R;
         p[0].x = a.x; p[0].y = a.y; p[0].px = a.x; p[0].py = a.y;
         const flare = t.arm ? 0 : t.u * c * .7;
         for (let k = 1; k < p.length; k++) {
@@ -983,6 +993,7 @@
           const dx = q.x - pr.x, dy = q.y - pr.y, dd = Math.hypot(dx, dy) || 1;
           q.x = pr.x + dx / dd * seg; q.y = pr.y + dy / dd * seg;
         }
+      }
       }
       for (const s of snow) {
         s.y += s.vy * dt; s.x += (s.vx + Math.sin(time * .3 + s.seed) * 2) * dt;
@@ -997,7 +1008,8 @@
       octx.fillStyle = '#000'; octx.fillRect(0, 0, ow, oh);
       octx.setTransform(SS / cw, 0, 0, SS / ch, 0, 0); octx.globalCompositeOperation = 'lighter';
       octx.lineCap = 'round'; octx.lineJoin = 'round';
-      const j = jel, boost = time < boostUntil ? (boostUntil - time) / 1.8 : 0, k = 1.02 * (1 + boost * .9 * j.c), m = j.mix;
+      for (const j of jels) {
+      const boost = time < boostUntil ? (boostUntil - time) / 1.8 : 0, k = 1.02 * (1 + boost * .9 * j.c), m = j.mix;
       for (const t of j.tents) {
         const p = t.pts, n = p.length;
         for (let s = 0; s < n - 1; s += 3) {
@@ -1027,6 +1039,7 @@
       octx.fillStyle = col(m, k * .4, .36 * k);
       for (let i = 0; i <= 8; i++) { const u = -.95 + 1.9 * i / 8; octx.beginPath(); octx.arc(u * rx, -ry * .03 * (1 - Math.abs(u)), Math.max(2.5, j.R * .034), 0, Math.PI * 2); octx.fill(); }
       octx.restore();
+      }
     }
 
     function style(tb, lv, wb) {
@@ -1050,7 +1063,7 @@
     }
 
     function render() {
-      if (!W || !jel) return;
+      if (!W || !jels.length) return;
       drawField();
       const d = octx.getImageData(0, 0, ow, oh).data;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -1078,7 +1091,7 @@
     }
 
     function viditelna() {
-      return host.isConnected && !document.hidden && host.getClientRects().length > 0 && scrollY < H;
+      return host.isConnected && !document.hidden && host.getClientRects().length > 0 && scrollY < H * .9 && getComputedStyle(host).opacity !== '0';
     }
     function loop(now) {
       raf = requestAnimationFrame(loop);
@@ -1118,19 +1131,21 @@
 
     return {
       // pri posúvaní chatov medúza odpláva hore a stratí sa
+      // pri posúvaní chatov medúza len pomaly zmizne
       posun(y) {
-        const dy = y - lastScroll; lastScroll = y; scrollY = y;
-        host.style.transform = `translate3d(0, ${(-y * 1.15).toFixed(1)}px, 0)`;
-        host.style.opacity = String(clamp(1 - y / (H * .9 || 1), 0, 1).toFixed(3));
-        if (jel && dy > 0 && !reduced) { jel.vy -= Math.min(dy, 40) * .6; jel.rush = true; }
+        scrollY = y;
+        host.style.opacity = String(clamp(1 - y / (H * .55 || 1), 0, 1).toFixed(3));
       },
       tuk(x, y) {
-        if (!jel || reduced) return;
+        if (!jels.length || reduced) return;
         const r = host.getBoundingClientRect();
-        if (y > r.bottom) return;
-        boostUntil = time + 1.8; jel.rush = true;
-        const dx = jel.x - (x - r.left), dy = jel.y - (y - r.top), d = Math.hypot(dx, dy) || 1;
-        jel.vx += dx / d * 30; jel.vy += dy / d * 30;
+        if (y > r.bottom || y < r.top) return;
+        boostUntil = time + 1.8;
+        for (const jel of jels) {
+          jel.rush = true;
+          const dx = jel.x - (x - r.left), dy = jel.y - (y - r.top), d = Math.hypot(dx, dy) || 1;
+          if (d < jel.R * 3) { jel.vx += dx / d * 30; jel.vy += dy / d * 30; }
+        }
         haptika('light');
       }
     };
@@ -1397,6 +1412,44 @@
     });
   }
 
+  // ===== Hľadať: dve medúzy v prázdnom priestore pod vyhľadávaním =====
+  let hladajMeduzy = null;
+  function uplatniMeduzyHladania() {
+    const naHladani = location.pathname === '/explore/' || location.pathname === '/explore';
+    let vrstva = document.getElementById('igclean-hladaj-meduzy');
+    document.documentElement.classList.toggle('igclean-hladanie', naHladani);
+    if (!naHladani) { if (vrstva) vrstva.style.opacity = '0'; return; }
+    if (!document.body) return;
+    if (!vrstva) {
+      const st = el('style');
+      st.textContent = `#igclean-hladaj-meduzy { position: fixed; left: 0; right: 0; top: 120px; bottom: 110px; z-index: 50; pointer-events: none;
+        opacity: 0; transition: opacity 500ms ease; }
+        #igclean-hladaj-meduzy canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+        @media (prefers-reduced-motion: reduce) { #igclean-hladaj-meduzy { transition: none; } }
+        /* rovnaké tmavé pozadie ako v chatoch */
+        html.igclean-hladanie { background: radial-gradient(120% 80% at 50% 40%, #232327 0%, #101012 55%, #040405 100%) #040405 !important; min-height: 100%; }
+        html.igclean-hladanie body, html.igclean-hladanie main, html.igclean-hladanie section,
+        html.igclean-hladanie body div:not(:has(> input)):not([role="dialog"]) { background-color: transparent !important; }`;
+      (document.head || document.documentElement).appendChild(st);
+      vrstva = el('div');
+      vrstva.id = 'igclean-hladaj-meduzy';
+      vrstva.setAttribute('aria-hidden', 'true');
+      vrstva.innerHTML = '<canvas></canvas>';
+      document.body.appendChild(vrstva);
+      hladajMeduzy = vytvorMeduzu(vrstva, { domovy: [[.34, .34], [.68, .68]], velkost: .19, max: 74 });
+      // keď píšeš do vyhľadávania, medúzy zmiznú, aby neprekážali výsledkom
+      const obnov = () => setTimeout(uplatniMeduzyHladania, 30);
+      document.addEventListener('focusin', obnov, true);
+      document.addEventListener('focusout', obnov, true);
+      document.addEventListener('input', obnov, true);
+      document.addEventListener('scroll', obnov, { capture: true, passive: true });
+    }
+    const pole = document.querySelector('input[type="search"], input[placeholder], [role="search"] input');
+    const pise = pole && (document.activeElement === pole || pole.value);
+    const posunute = (document.scrollingElement || document.documentElement).scrollTop > 40;
+    vrstva.style.opacity = pise || posunute ? '0' : '1';
+  }
+
   // ===== Spodná lišta Instagramu: apka má vlastnú, tak túto skryjeme =====
   function igSpodnaLista() {
     const kandidati = document.querySelectorAll('a[href="/direct/inbox/"], a[href="/explore/"]');
@@ -1460,6 +1513,7 @@
     odstranBanner();
     uplatniLimit();
     skryMriezku();
+    uplatniMeduzyHladania();
     upravProfil();
     // 1) odkazy na /reels/ a /explore/
     document.querySelectorAll('a[href]').forEach((a) => {
