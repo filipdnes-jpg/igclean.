@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.8
+// @version      2.9
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -437,7 +437,6 @@
     #igclean-sexo .s-meniny:empty { display: none; }
     #igclean-sexo .s-jelly { position: absolute; left: 0; right: 0; top: 0; height: 46%; pointer-events: none; will-change: opacity; }
     #igclean-sexo .s-jelly canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-    #igclean-sexo .s-scroll { z-index: 1; }
     #igclean-sexo .s-date { position: absolute; top: 18px; left: 26px; display: flex; flex-direction: column; gap: 2px; font-size: 11px;
       font-weight: 700; line-height: 1.35; letter-spacing: 0.04em; pointer-events: none; }
     #igclean-sexo .s-focus { position: absolute; left: 18px; top: 46%; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
@@ -1149,13 +1148,12 @@
         if (!jels.length || reduced) return;
         const r = host.getBoundingClientRect();
         if (y > r.bottom || y < r.top) return;
-        boostUntil = time + 1.8;
+        let trafil = false;
         for (const jel of jels) {
-          jel.rush = true;
           const dx = jel.x - (x - r.left), dy = jel.y - (y - r.top), d = Math.hypot(dx, dy) || 1;
-          if (d < jel.R * 3) { jel.vx += dx / d * 30; jel.vy += dy / d * 30; }
+          if (d < jel.R * 2.6) { trafil = true; jel.rush = true; jel.vx += dx / d * 34; jel.vy += dy / d * 34; }
         }
-        haptika('light');
+        if (trafil) { boostUntil = time + 1.8; haptika('light'); }
       }
     };
   }
@@ -1452,6 +1450,10 @@
       document.addEventListener('focusout', obnov, true);
       document.addEventListener('input', obnov, true);
       document.addEventListener('scroll', obnov, { capture: true, passive: true });
+      // ťuk na medúzu: odrazí sa od prsta
+      document.addEventListener('pointerdown', (e) => {
+        if (hladajMeduzy && vrstva.style.opacity === '1') hladajMeduzy.tuk(e.clientX, e.clientY);
+      }, { capture: true, passive: true });
     }
     const pole = document.querySelector('input[type="search"], input[placeholder], [role="search"] input');
     const pise = pole && (document.activeElement === pole || pole.value);
