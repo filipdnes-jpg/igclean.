@@ -642,7 +642,6 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         super.init()
 
         usage.resetBonusesOnce(tag: "v8")
-        setAudio(loud: false)
         reinstallScripts()
         controller.add(WeakMessageHandler(self), name: "igclean")
 
@@ -857,8 +856,12 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     func receive(_ message: WKScriptMessage) {
         guard let body = message.body as? [String: Any] else { return }
-        if let loud = body["zvuk"] as? Bool {
-            setAudio(loud: loud)
+        if let haptic = body["haptic"] as? String {
+            switch haptic {
+            case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+            case "medium": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
             return
         }
         guard let prof = body["profil"] as? String else { return }

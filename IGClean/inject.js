@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.4
+// @version      2.5
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -581,14 +581,35 @@
   }
 
   // otvor chat; ak jeho riadok Instagram medzitým vyhodil, posunieme jeho zoznam späť a nájdeme ho
+  function sexoKlikni(riadok) {
+    const ciel = riadok.querySelector('a[href^="/direct/t/"]') || riadok;
+    ciel.click();
+  }
+
+  let sexoHlada = null;
   function sexoOtvor(c) {
-    if (c.riadok && c.riadok.isConnected) { c.riadok.click(); return; }
+    haptika('light');
+    const najdi = () => sexoNacitajChaty().find((x) => x.meno === c.meno && x.riadok.isConnected);
+    if (c.riadok && c.riadok.isConnected) { sexoKlikni(c.riadok); return; }
+    const hned = najdi();
+    if (hned) { sexoKlikni(hned.riadok); return; }
     if (c.href) { sexoPrejdi(c.href); return; }
-    if (sexoScroller && sexoScroller.isConnected) sexoScroller.scrollTop = c.pozicia; else window.scrollTo(0, c.pozicia);
-    setTimeout(() => {
-      const najdeny = sexoNacitajChaty().find((x) => x.meno === c.meno);
-      if (najdeny) najdeny.riadok.click();
-    }, 350);
+    // Instagram riadok zo stránky vyhodil: postupne posúvame jeho (skrytý) zoznam, kým ho nenájdeme
+    if (sexoHlada) clearTimeout(sexoHlada);
+    const sc = sexoScroller && sexoScroller.isConnected ? sexoScroller : null;
+    const vyska = sc ? sc.clientHeight : innerHeight;
+    const pozicie = [c.pozicia || 0];
+    for (let y = 0; y < 60 * vyska; y += vyska * 0.7) pozicie.push(y);
+    let i = 0;
+    const krok = () => {
+      const f = najdi();
+      if (f) { sexoKlikni(f.riadok); return; }
+      if (i >= pozicie.length) return;
+      if (sc) sc.scrollTop = pozicie[i]; else window.scrollTo(0, pozicie[i]);
+      i++;
+      sexoHlada = setTimeout(krok, 110);
+    };
+    krok();
   }
 
   // poznámky: vodorovný pás nad chatmi
@@ -869,15 +890,224 @@
     }
   }
 
-  // apke dáme vedieť, či niečo hrá nahlas (kvôli Spotify a inej hudbe)
-  let posledneNahlas = null;
-  function ohlasZvuk() {
-    const nahlas = Array.from(document.querySelectorAll('video, audio')).some((m) => !m.muted && !m.paused && m.volume > 0);
-    if (nahlas === posledneNahlas) return;
-    posledneNahlas = nahlas;
-    try { window.webkit.messageHandlers.igclean.postMessage({ zvuk: nahlas }); } catch (e) {}
+
+  function haptika(druh) {
+    try { window.webkit.messageHandlers.igclean.postMessage({ haptic: druh }); } catch (e) {}
   }
-  ['volumechange', 'play', 'pause', 'ended'].forEach((ev) => document.addEventListener(ev, ohlasZvuk, true));
+
+  // =====================================================================
+  // ===== Chat: potiahni správu doprava = odpovedať, podrž = reakcia =====
+  // Instagram na webe má tieto akcie len pri prejdení myšou, tak ich
+  // „prebudíme“ a klikneme za teba.
+  // =====================================================================
+  const REAKCIE = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+  const CHAT_CSS = `
+    html.igclean-thread [role="row"], html.igclean-thread [role="gridcell"] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    #igclean-odpoved { position: fixed; z-index: 2147483001; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center;
+      justify-content: center; background: rgba(120,120,128,0.35); color: #fff; pointer-events: none; opacity: 0; transform: scale(0.6); }
+    #igclean-reakcie { position: fixed; z-index: 2147483002; display: none; gap: 4px; padding: 6px 8px; border-radius: 30px;
+      background: rgba(40,40,44,0.82); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 14px 34px rgba(0,0,0,0.45); transform-origin: center bottom;
+      animation: igc-pop 240ms cubic-bezier(.2,.9,.3,1); }
+    #igclean-reakcie button { width: 42px; height: 42px; border: 0; border-radius: 50%; background: transparent; font-size: 26px; line-height: 1;
+      transition: transform 120ms ease-out; }
+    #igclean-reakcie button:active { transform: scale(1.25); }
+    #igclean-reakcie-clona { position: fixed; inset: 0; z-index: 2147483001; display: none; background: rgba(0,0,0,0.25); }
+    @keyframes igc-pop { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: scale(1); } }
+    @media (prefers-reduced-motion: reduce) { #igclean-reakcie { animation: none; } }
+  `;
+
+  function vOtvorenomChate() { return location.pathname.startsWith('/direct/t/'); }
+
+  function bublinaPod(el) {
+    for (let p = el, i = 0; p && i < 10 && p !== document.body; p = p.parentElement, i++) {
+      const cs = getComputedStyle(p);
+      const r = p.getBoundingClientRect();
+      if ((parseFloat(cs.borderTopLeftRadius) || 0) >= 10 && r.width < innerWidth * 0.9 && r.height < innerHeight * 0.8 &&
+          cs.backgroundColor !== 'rgba(0, 0, 0, 0)') return p;
+    }
+    return null;
+  }
+
+  function prebudAkcie(el) {
+    for (let p = el, i = 0; p && i < 8; p = p.parentElement, i++) {
+      ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove'].forEach((typ) =>
+        p.dispatchEvent(new MouseEvent(typ, { bubbles: true, cancelable: true, view: window })));
+    }
+  }
+
+  function tlacidloPri(regex, y) {
+    let naj = null, vzd = 1e9;
+    document.querySelectorAll('[aria-label]').forEach((e) => {
+      if (!regex.test(e.getAttribute('aria-label') || '')) return;
+      const b = e.closest('[role="button"], button') || e;
+      const r = b.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const d = Math.abs(r.top + r.height / 2 - y);
+      if (d < vzd) { vzd = d; naj = b; }
+    });
+    return vzd < 140 ? naj : null;
+  }
+
+  function odpovedz(bublina) {
+    const y = bublina.getBoundingClientRect().top + bublina.getBoundingClientRect().height / 2;
+    prebudAkcie(bublina);
+    setTimeout(() => {
+      const b = tlacidloPri(/odpoved|reply/i, y);
+      if (b) { b.click(); haptika('medium'); }
+      setTimeout(() => {
+        const pole = document.querySelector('[contenteditable="true"], textarea');
+        if (pole) pole.focus();
+      }, 120);
+    }, 60);
+  }
+
+  function reaguj(bublina, emoji) {
+    const y = bublina.getBoundingClientRect().top + bublina.getBoundingClientRect().height / 2;
+    prebudAkcie(bublina);
+    setTimeout(() => {
+      const b = tlacidloPri(/reag|react|emoji/i, y);
+      if (!b) { if (emoji === '❤️') bublina.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return; }
+      b.click();
+      setTimeout(() => {
+        // v ponuke reakcií Instagramu nájdi presne toto emoji
+        const ciel = Array.from(document.querySelectorAll('[role="button"], button, [role="menuitem"], span, div')).find((e) => {
+          if (e.closest('#igclean-reakcie')) return false;
+          const t = (e.getAttribute('aria-label') || e.textContent || '').trim();
+          const r = e.getBoundingClientRect();
+          return r.width > 0 && r.width < 80 && (t === emoji || t === emoji.replace('\uFE0F', ''));
+        });
+        if (ciel) { ciel.click(); haptika('success'); }
+      }, 180);
+    }, 60);
+  }
+
+  let ponukaPre = null;
+  function ukazReakcie(bublina) {
+    let lista = document.getElementById('igclean-reakcie');
+    if (!lista) {
+      const st = document.createElement('style');
+      st.textContent = CHAT_CSS;
+      (document.head || document.documentElement).appendChild(st);
+      const clona = document.createElement('div');
+      clona.id = 'igclean-reakcie-clona';
+      clona.addEventListener('click', skryReakcie);
+      document.body.appendChild(clona);
+      lista = document.createElement('div');
+      lista.id = 'igclean-reakcie';
+      lista.setAttribute('role', 'menu');
+      lista.setAttribute('aria-label', 'Reakcie');
+      REAKCIE.forEach((em) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = em;
+        b.setAttribute('aria-label', 'Reagovať ' + em);
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const ciel = ponukaPre;
+          skryReakcie();
+          if (ciel) reaguj(ciel, em);
+        });
+        lista.appendChild(b);
+      });
+      document.body.appendChild(lista);
+    }
+    ponukaPre = bublina;
+    const r = bublina.getBoundingClientRect();
+    lista.style.display = 'flex';
+    document.getElementById('igclean-reakcie-clona').style.display = 'block';
+    const sirka = 6 * 46 + 16;
+    const x = Math.min(Math.max(8, r.left + r.width / 2 - sirka / 2), innerWidth - sirka - 8);
+    const yHore = r.top - 64;
+    lista.style.left = x + 'px';
+    lista.style.top = (yHore > 60 ? yHore : r.bottom + 10) + 'px';
+    haptika('medium');
+  }
+
+  function skryReakcie() {
+    const l = document.getElementById('igclean-reakcie');
+    const c = document.getElementById('igclean-reakcie-clona');
+    if (l) l.style.display = 'none';
+    if (c) c.style.display = 'none';
+    ponukaPre = null;
+  }
+
+  (function gestaVChate() {
+    let start = null, bublina = null, uzamknute = false, drzanie = null, ikona = null;
+    const PRAH = 64;
+
+    function ikonaOdpovede() {
+      if (!ikona) {
+        ikona = document.createElement('div');
+        ikona.id = 'igclean-odpoved';
+        ikona.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v5"/></svg>';
+        document.body.appendChild(ikona);
+        if (!document.getElementById('igclean-reakcie')) {
+          const st = document.createElement('style');
+          st.textContent = CHAT_CSS;
+          (document.head || document.documentElement).appendChild(st);
+        }
+      }
+      return ikona;
+    }
+
+    document.addEventListener('touchstart', (e) => {
+      if (!vOtvorenomChate() || e.touches.length !== 1) return;
+      if (e.target.closest('#igclean-reakcie, [contenteditable="true"], textarea, input')) return;
+      const b = bublinaPod(e.target);
+      if (!b) return;
+      const t = e.touches[0];
+      start = { x: t.clientX, y: t.clientY };
+      bublina = b;
+      uzamknute = false;
+      clearTimeout(drzanie);
+      drzanie = setTimeout(() => { if (bublina && !uzamknute) { ukazReakcie(bublina); bublina = null; } }, 430);
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!start || !bublina) return;
+      const t = e.touches[0];
+      const dx = t.clientX - start.x, dy = t.clientY - start.y;
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearTimeout(drzanie);
+      if (!uzamknute) {
+        if (dx > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) uzamknute = true;
+        else if (Math.abs(dy) > 10) { start = null; bublina = null; return; }
+        else return;
+      }
+      e.preventDefault();
+      // 1:1 s prstom, za prahom už len jemne povolí
+      const x = dx < PRAH ? Math.max(0, dx) : PRAH + (dx - PRAH) * 0.25;
+      bublina.style.transition = 'none';
+      bublina.style.transform = 'translateX(' + x + 'px)';
+      const r = bublina.getBoundingClientRect();
+      const ik = ikonaOdpovede();
+      ik.style.left = (r.left - x - 4 + Math.min(x, PRAH) / 2 - 15) + 'px';
+      ik.style.top = (r.top + r.height / 2 - 15) + 'px';
+      const p = Math.min(1, x / PRAH);
+      ik.style.opacity = p.toFixed(2);
+      ik.style.transform = 'scale(' + (0.6 + 0.4 * p).toFixed(2) + ')';
+      if (x >= PRAH && !bublina.dataset.igcPrah) { bublina.dataset.igcPrah = '1'; haptika('light'); }
+      if (x < PRAH) delete bublina.dataset.igcPrah;
+    }, { passive: false });
+
+    function koniec() {
+      clearTimeout(drzanie);
+      if (bublina && uzamknute) {
+        const b = bublina;
+        const potvrdene = b.dataset.igcPrah === '1';
+        delete b.dataset.igcPrah;
+        b.style.transition = 'transform 380ms cubic-bezier(.2,.9,.3,1)';
+        b.style.transform = '';
+        if (ikona) { ikona.style.opacity = '0'; ikona.style.transform = 'scale(0.6)'; }
+        if (potvrdene) odpovedz(b);
+      }
+      start = null;
+      bublina = null;
+      uzamknute = false;
+    }
+    document.addEventListener('touchend', koniec, { passive: true });
+    document.addEventListener('touchcancel', koniec, { passive: true });
+  })();
 
   // ===== Limit: feed preč, ostane oznam =====
   function uplatniLimit() {
