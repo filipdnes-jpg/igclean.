@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.5
+// @version      2.6
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -433,6 +433,9 @@
     #igclean-sexo .s-row.nove .s-txt span { font-weight: 700; opacity: 1; }
     #igclean-sexo .s-row { transition: transform 420ms cubic-bezier(.2,.9,.3,1); }
     @media (prefers-reduced-motion: reduce) { #igclean-sexo .s-row { transition: none; } }
+    #igclean-sexo .s-jelly { position: absolute; left: 0; right: 0; top: 0; height: 46%; pointer-events: none; will-change: transform, opacity; }
+    #igclean-sexo .s-jelly canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #igclean-sexo .s-scroll { z-index: 1; }
     #igclean-sexo .s-date { position: absolute; top: 18px; left: 26px; display: flex; flex-direction: column; gap: 2px; font-size: 11px;
       font-weight: 700; line-height: 1.35; letter-spacing: 0.04em; pointer-events: none; }
     #igclean-sexo .s-focus { position: absolute; left: 18px; top: 46%; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
@@ -502,6 +505,7 @@
     spat: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>'
   };
 
+  let sexoMeduza = null;        // ASCII medúza v prázdnom priestore hore
   let sexo = null;              // naša obrazovka
   let sexoRiadkyData = [];      // všetky doteraz videné chaty, v poradí
   const sexoMapa = new Map();   // meno → chat (aby sa pri scrollovaní nestrácali)
@@ -664,6 +668,7 @@
     const den = d.toLocaleDateString('sk-SK', { weekday: 'long' }).toUpperCase();
     const mesiac = d.toLocaleDateString('sk-SK', { month: 'short' }).replace('.', '').toUpperCase();
     sexo.innerHTML = `
+      <div class="s-jelly" aria-hidden="true"><canvas></canvas></div>
       <div class="s-scroll"><div style="height: 46%"></div><div class="s-list"></div><div style="height: 60%"></div></div>
       <div class="s-date s-mono"><span>${den}</span><span>${String(d.getDate()).padStart(2, '0')}</span><span>${mesiac}</span></div>
       <div class="s-focus" aria-hidden="true"><span class="t"></span><span class="n s-mono" style="display:none">NOVÉ</span></div>
@@ -700,10 +705,16 @@
         caka = false;
         sexoLupa();
         sexoDonacitaj();
+        if (sexoMeduza) sexoMeduza.posun(scroll.scrollTop);
         if (scroll.scrollTop < 120 && sexoScroller && sexoScroller.isConnected && sexoScroller.scrollTop > 0) sexoScroller.scrollTop = 0;
       });
     }, { passive: true });
 
+    sexoMeduza = vytvorMeduzu(sexo.querySelector('.s-jelly'));
+    // ťuk do prázdneho priestoru hore = medúza sa odrazí
+    scroll.addEventListener('click', (e) => {
+      if (sexoMeduza && !e.target.closest('.s-row')) sexoMeduza.tuk(e.clientX, e.clientY);
+    });
     sexo.querySelector('.s-menubtn').addEventListener('click', () => sexo.classList.toggle('menu-otvorene'));
     sexo.querySelector('.s-scrim').addEventListener('click', () => sexo.classList.remove('menu-otvorene'));
     sexo.querySelector('.s-back').addEventListener('click', () => sexo.classList.remove('poznamky'));
@@ -890,6 +901,240 @@
     }
   }
 
+
+
+  // =====================================================================
+  // ===== Medúza: jedna ASCII medúza (podľa šablóny Kurage) =====
+  // Kreslí sa do malého skrytého plátna a prevádza na mriežku znakov.
+  // =====================================================================
+  function vytvorMeduzu(host) {
+    const canvas = host.querySelector('canvas');
+    const ctx = canvas.getContext('2d');
+    const off = document.createElement('canvas');
+    const octx = off.getContext('2d', { willReadFrequently: true });
+    const SS = 2;
+    const A = [92, 226, 240], B = [164, 140, 255];
+    const ACCENTS = ['#f9a8d4', '#fcd34d', '#86efac', '#c4b5fd'];
+    const RAMP = [['.', ','], ["'", '`'], [':', "'"], [';', ':'], ['o', ';'], ['t', 'o'], ['%', 't'], ['S', '%'], ['X', 'S'], ['8', 'X'], ['@', '8'], ['#', '@']];
+    const SNOW = ['.', '.', '.', '-', "'", ',', '·'];
+    const FONT = 'ui-monospace, "SF Mono", Menlo, monospace';
+    const lerp = (a, b, x) => a + (b - a) * x;
+    const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+    const hash = (x, y, k) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(k, 1103515245); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+    const contraction = (p) => p < .28 ? Math.sin(p / .28 * Math.PI / 2) : .5 + .5 * Math.cos((p - .28) / .72 * Math.PI);
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let W = 0, H = 0, dpr = 1, cw = 8, ch = 12, cols = 0, rows = 0, ow = 0, oh = 0, fs = 9;
+    let time = 0, last = 0, acc = 0, raf = 0, boostUntil = 0, scrollY = 0, lastScroll = 0, svetle = false;
+    let jel = null, snow = [];
+    const styles = new Map();
+
+    function anchor(t, c) {
+      const rx = jel.R * (1 - .17 * c), ry = jel.R * .8 * (1 + .1 * c);
+      const lx = t.u * rx * (t.arm ? 1 : .95), ly = t.arm ? ry * .05 : -ry * .03 * (1 - Math.abs(t.u));
+      const cs = Math.cos(jel.theta), sn = Math.sin(jel.theta);
+      return { x: jel.x + lx * cs - ly * sn, y: jel.y + lx * sn + ly * cs };
+    }
+    function resetTents() {
+      const hx = Math.sin(jel.theta), hy = -Math.cos(jel.theta);
+      for (const t of jel.tents) {
+        const a = anchor(t, 0); t.pts = [];
+        for (let k = 0; k < t.n; k++) { const x = a.x - hx * k * t.seg * jel.R, y = a.y - hy * k * t.seg * jel.R; t.pts.push({ x, y, px: x, py: y }); }
+      }
+    }
+    function domov() { return { x: W * .42, y: H * .5 }; }
+    function seed() {
+      const R = clamp(Math.min(W * .2, H * .2), 34, 80), d = domov();
+      jel = { x: d.x, y: d.y, R, vx: 0, vy: 0, theta: -.15, phase: .3, c: 0, rush: false, mix: .35, wander: Math.random() * 100, tents: [] };
+      for (let i = 0; i < 9; i++) jel.tents.push({ u: -.92 + 1.84 * i / 8, n: 15, seg: .25, w0: .075, w1: .022, sw: .6 + Math.random() * .8, seed: Math.random() * 6.28, arm: false, pts: [] });
+      for (const u of [-.3, -.1, .1, .3]) jel.tents.push({ u, n: 10, seg: .2, w0: .17, w1: .05, sw: 1.1 + Math.random() * .5, seed: Math.random() * 6.28, arm: true, pts: [] });
+      resetTents();
+      snow = [];
+      const n = Math.round(cols * rows / 90);
+      for (let i = 0; i < n; i++) snow.push({ x: Math.random() * W, y: Math.random() * H, vy: 3 + Math.random() * 7, vx: (Math.random() - .5) * 3,
+        seed: Math.random() * 6.28, g: SNOW[(Math.random() * SNOW.length) | 0], a: .14 + Math.random() * .3 });
+    }
+
+    function step(dt) {
+      time += dt;
+      const j = jel, d = domov();
+      j.phase += dt * (1 / 2.6) + (j.rush ? dt * 2.2 : 0);
+      if (j.phase >= 1) { j.phase -= 1; j.rush = false; }
+      const c = contraction(j.phase), dc = c - j.c; j.c = c;
+      const hx = Math.sin(j.theta), hy = -Math.cos(j.theta);
+      if (dc > 0) { const th = 38 * (time < boostUntil ? 1.8 : 1); j.vx += hx * dc * th; j.vy += hy * dc * th; }
+      const drag = Math.exp(-dt * 1.3); j.vx *= drag; j.vy *= drag;
+      // jemná pružina domov, aby medúza ostala v prázdnom priestore
+      j.vx += (d.x - j.x) * .35 * dt; j.vy += (d.y - j.y) * .5 * dt;
+      j.vx += Math.sin(time * .17 + j.wander) * 2.4 * dt;
+      j.x += j.vx * dt; j.y += j.vy * dt;
+      const want = Math.sin(time * .21 + j.wander) * .45 + clamp((d.x - j.x) / W, -.4, .4);
+      j.theta += (want - j.theta) * Math.min(1, dt * .5);
+      const cs = Math.cos(j.theta), sn = Math.sin(j.theta), trail = .42 + .25 * (1 - c), sway = time * 1.5;
+      for (const t of j.tents) {
+        const p = t.pts, a = anchor(t, c), seg = t.seg * j.R;
+        p[0].x = a.x; p[0].y = a.y; p[0].px = a.x; p[0].py = a.y;
+        const flare = t.arm ? 0 : t.u * c * .7;
+        for (let k = 1; k < p.length; k++) {
+          const q = p[k], pr = p[k - 1], f = k / p.length;
+          const vx = (q.x - q.px) * .88, vy = (q.y - q.py) * .88; q.px = q.x; q.py = q.y;
+          const s = Math.sin(sway - k * .42 + t.seed) * t.sw * (.25 + f) * .55 + flare * (1 - f);
+          q.x += vx - hx * trail + cs * s; q.y += vy - hy * trail + sn * s;
+          const dx = q.x - pr.x, dy = q.y - pr.y, dd = Math.hypot(dx, dy) || 1;
+          q.x = pr.x + dx / dd * seg; q.y = pr.y + dy / dd * seg;
+        }
+      }
+      for (const s of snow) {
+        s.y += s.vy * dt; s.x += (s.vx + Math.sin(time * .3 + s.seed) * 2) * dt;
+        if (s.y > H + ch) { s.y = -ch; s.x = Math.random() * W; }
+        if (s.x < -cw) s.x += W + cw; else if (s.x > W + cw) s.x -= W + cw;
+      }
+    }
+
+    const col = (m, k, w) => `rgb(${Math.min(255, (1 - m) * k * 255) | 0},${Math.min(255, w * 255) | 0},${Math.min(255, m * k * 255) | 0})`;
+    function drawField() {
+      octx.setTransform(1, 0, 0, 1, 0, 0); octx.globalCompositeOperation = 'source-over';
+      octx.fillStyle = '#000'; octx.fillRect(0, 0, ow, oh);
+      octx.setTransform(SS / cw, 0, 0, SS / ch, 0, 0); octx.globalCompositeOperation = 'lighter';
+      octx.lineCap = 'round'; octx.lineJoin = 'round';
+      const j = jel, boost = time < boostUntil ? (boostUntil - time) / 1.8 : 0, k = 1.02 * (1 + boost * .9 * j.c), m = j.mix;
+      for (const t of j.tents) {
+        const p = t.pts, n = p.length;
+        for (let s = 0; s < n - 1; s += 3) {
+          const f = s / (n - 1);
+          octx.lineWidth = lerp(t.w0, t.w1, f) * j.R;
+          octx.strokeStyle = col(m, k * (t.arm ? .5 : .46) * (1 - f * .82), t.arm ? .1 * k : 0);
+          octx.beginPath(); octx.moveTo(p[s].x, p[s].y);
+          for (let q = s + 1; q <= Math.min(n - 1, s + 3); q++) octx.lineTo(p[q].x, p[q].y);
+          octx.stroke();
+        }
+      }
+      const c = j.c, rx = j.R * (1 - .17 * c), ry = j.R * .8 * (1 + .1 * c);
+      octx.save(); octx.translate(j.x, j.y); octx.rotate(j.theta);
+      octx.beginPath(); octx.moveTo(-rx, 0);
+      octx.bezierCurveTo(-rx, -ry * .58, -rx * .56, -ry, 0, -ry);
+      octx.bezierCurveTo(rx * .56, -ry, rx, -ry * .58, rx, 0);
+      octx.quadraticCurveTo(0, -ry * .2, -rx, 0); octx.closePath();
+      const g = octx.createRadialGradient(0, -ry * .38, rx * .1, 0, -ry * .3, rx * 1.05);
+      g.addColorStop(0, col(m, k * .34, .1 * k)); g.addColorStop(.7, col(m, k * .42, .03 * k)); g.addColorStop(1, col(m, k * .66, .08 * k));
+      octx.fillStyle = g; octx.fill();
+      octx.lineWidth = Math.max(5, j.R * .085); octx.strokeStyle = col(m, k * .55, .2 * k); octx.stroke();
+      octx.lineWidth = Math.max(3, j.R * .05); octx.strokeStyle = col(m, k * .14, .52 * k);
+      for (let i = 0; i < 4; i++) {
+        const ang = Math.PI / 4 + i * Math.PI / 2;
+        octx.beginPath(); octx.ellipse(Math.cos(ang) * rx * .26, -ry * .44 + Math.sin(ang) * ry * .2, rx * .14, ry * .12, ang, 0, Math.PI * 2); octx.stroke();
+      }
+      octx.fillStyle = col(m, k * .4, .36 * k);
+      for (let i = 0; i <= 8; i++) { const u = -.95 + 1.9 * i / 8; octx.beginPath(); octx.arc(u * rx, -ry * .03 * (1 - Math.abs(u)), Math.max(2.5, j.R * .034), 0, Math.PI * 2); octx.fill(); }
+      octx.restore();
+    }
+
+    function style(tb, lv, wb) {
+      const key = (tb * 12 + lv) * 3 + wb;
+      let s = styles.get(key); if (s) return s;
+      const x = tb / 5, L = (lv + .5) / 12, w = [0, .3, .62][wb];
+      const base = [0, 1, 2].map((i) => lerp(A[i], B[i], x));
+      const hot = lv >= 10 && wb > 0;
+      if (svetle) {
+        // na svetlom pozadí: tmavšie, sýte znaky
+        const glyph = base.map((v) => lerp(v * .55, 20, clamp(L * .5 + w * .3, 0, .8)) | 0);
+        s = { tile: `rgba(${base.map((v) => v | 0).join(',')},${(hot ? .55 : .06 + L * .3).toFixed(3)})`,
+              glyph: hot ? '#0b1020' : `rgba(${glyph.join(',')},${(.55 + L * .45).toFixed(3)})` };
+      } else {
+        const tile = base.map((v) => lerp(v * .58, 236, hot ? .5 + w * .3 : 0) | 0);
+        const glyph = hot ? [6, 10, 16] : base.map((v) => lerp(v, 246, clamp(.12 + L * .5 + w * .34, 0, .94)) | 0);
+        s = { tile: `rgba(${tile.join(',')},${(hot ? .9 : .1 + L * .5).toFixed(3)})`,
+              glyph: hot ? `rgb(${glyph.join(',')})` : `rgba(${glyph.join(',')},${(.4 + L * .6).toFixed(3)})` };
+      }
+      styles.set(key, s); return s;
+    }
+
+    function render() {
+      if (!W || !jel) return;
+      drawField();
+      const d = octx.getImageData(0, 0, ow, oh).data;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+      ctx.font = `500 ${fs}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const ty = ch / 2 + .5, tx = cw / 2;
+      for (const s of snow) {
+        ctx.fillStyle = svetle ? `rgba(70,80,100,${s.a.toFixed(3)})` : `rgba(150,172,205,${s.a.toFixed(3)})`;
+        ctx.fillText(s.g, Math.floor(s.x / cw) * cw + tx, Math.floor(s.y / ch) * ch + ty);
+      }
+      const row = ow * 4;
+      for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) {
+        const i = (cy * SS * ow + cx * SS) * 4;
+        const a = (d[i] + d[i + 4] + d[i + row] + d[i + row + 4]) / 1020;
+        const w = (d[i + 1] + d[i + 5] + d[i + row + 1] + d[i + row + 5]) / 1020;
+        const b = (d[i + 2] + d[i + 6] + d[i + row + 2] + d[i + row + 6]) / 1020;
+        const L = Math.min(1, a + b + w * .55);
+        if (L < .055) continue;
+        const tb = Math.round(b / (a + b + 1e-4) * 5), lv = Math.min(11, (L * 12) | 0), wb = w < .12 ? 0 : w < .32 ? 1 : 2;
+        const st = style(tb, lv, wb), x = cx * cw, y = cy * ch;
+        if (lv >= 1) { ctx.fillStyle = st.tile; ctx.fillRect(x + 1, y + 1, cw - 2, ch - 2); }
+        const h = hash(cx, cy, Math.floor(time * (time < boostUntil ? 10 : 1.4) + ((cx * 7 + cy * 13) & 15) / 16));
+        ctx.fillStyle = lv >= 4 && lv < 10 && h > .986 ? ACCENTS[(h * 1e4 | 0) & 3] : st.glyph;
+        ctx.fillText(RAMP[lv][h < .55 ? 0 : 1], x + tx, y + ty);
+      }
+    }
+
+    function viditelna() {
+      return host.isConnected && !document.hidden && host.getClientRects().length > 0 && scrollY < H;
+    }
+    function loop(now) {
+      raf = requestAnimationFrame(loop);
+      if (!viditelna()) { last = 0; return; }
+      if (!last) { last = now; return; }
+      acc += Math.min((now - last) / 1000, .1); last = now;
+      if (acc < 1 / 30) return;
+      const n = Math.max(1, Math.min(6, Math.round(acc * 60))), h = acc / n;
+      for (let i = 0; i < n; i++) step(h);
+      acc = 0;
+      render();
+    }
+
+    function resize() {
+      const r = host.getBoundingClientRect();
+      const nW = Math.round(r.width), nH = Math.round(r.height);
+      if (!nW || !nH || (nW === W && nH === H)) return;
+      W = nW; H = nH; dpr = Math.min(2, devicePixelRatio || 1);
+      cw = 8; ch = 12; fs = 9;
+      cols = Math.ceil(W / cw); rows = Math.ceil(H / ch);
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+      ow = cols * SS; oh = rows * SS; off.width = ow; off.height = oh;
+      seed();
+      for (let i = 0; i < 200; i++) step(1 / 60);
+      render();
+    }
+    function tema() {
+      const s = !!(host.parentElement && !host.parentElement.classList.contains('tmave'));
+      if (s !== svetle) { svetle = s; styles.clear(); render(); }
+    }
+
+    new ResizeObserver(() => { resize(); tema(); }).observe(host);
+    new MutationObserver(tema).observe(host.parentElement, { attributes: true, attributeFilter: ['class'] });
+    tema();
+    resize();
+    if (!reduced) raf = requestAnimationFrame(loop);
+
+    return {
+      // pri posúvaní chatov medúza odpláva hore a stratí sa
+      posun(y) {
+        const dy = y - lastScroll; lastScroll = y; scrollY = y;
+        host.style.transform = `translate3d(0, ${(-y * 1.15).toFixed(1)}px, 0)`;
+        host.style.opacity = String(clamp(1 - y / (H * .9 || 1), 0, 1).toFixed(3));
+        if (jel && dy > 0 && !reduced) { jel.vy -= Math.min(dy, 40) * .6; jel.rush = true; }
+      },
+      tuk(x, y) {
+        if (!jel || reduced) return;
+        const r = host.getBoundingClientRect();
+        if (y > r.bottom) return;
+        boostUntil = time + 1.8; jel.rush = true;
+        const dx = jel.x - (x - r.left), dy = jel.y - (y - r.top), d = Math.hypot(dx, dy) || 1;
+        jel.vx += dx / d * 30; jel.vy += dy / d * 30;
+        haptika('light');
+      }
+    };
+  }
 
   function haptika(druh) {
     try { window.webkit.messageHandlers.igclean.postMessage({ haptic: druh }); } catch (e) {}
