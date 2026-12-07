@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.7
+// @version      2.8
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -714,7 +714,7 @@
       });
     }, { passive: true });
 
-    sexoMeduza = vytvorMeduzu(sexo.querySelector('.s-jelly'), { domovy: [[.45, .55]], velkost: .13, max: 48 });
+    sexoMeduza = vytvorMeduzu(sexo.querySelector('.s-jelly'), { domovy: [[.42, .5]], velkost: .2, max: 80 });
     // ťuk do prázdneho priestoru hore = medúza sa odrazí
     scroll.addEventListener('click', (e) => {
       if (sexoMeduza && !e.target.closest('.s-row')) sexoMeduza.tuk(e.clientX, e.clientY);
@@ -930,7 +930,7 @@
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let W = 0, H = 0, dpr = 1, cw = 8, ch = 12, cols = 0, rows = 0, ow = 0, oh = 0, fs = 9;
-    let time = 0, last = 0, acc = 0, raf = 0, boostUntil = 0, scrollY = 0, lastScroll = 0, svetle = false;
+    let aktivna = true, posledny = 0, time = 0, last = 0, acc = 0, raf = 0, boostUntil = 0, scrollY = 0, lastScroll = 0, svetle = false;
     let jels = [], snow = [], fadeY = 0;
     const styles = new Map();
 
@@ -1091,10 +1091,14 @@
     }
 
     function viditelna() {
-      return host.isConnected && !document.hidden && host.getClientRects().length > 0 && scrollY < H * .9 && getComputedStyle(host).opacity !== '0';
+      return aktivna && host.isConnected && !document.hidden && scrollY < H * .9;
     }
     function loop(now) {
       raf = requestAnimationFrame(loop);
+      posledny = Date.now();
+      tick(now);
+    }
+    function tick(now) {
       if (!viditelna()) { last = 0; return; }
       if (!last) { last = now; return; }
       acc += Math.min((now - last) / 1000, .1); last = now;
@@ -1127,7 +1131,11 @@
     new MutationObserver(tema).observe(host.parentElement, { attributes: true, attributeFilter: ['class'] });
     tema();
     resize();
-    if (!reduced) raf = requestAnimationFrame(loop);
+    if (!reduced) {
+      raf = requestAnimationFrame(loop);
+      // poistka: ak WebKit snímky (rAF) uspí, medúzy poháňame časovačom
+      setInterval(() => { if (Date.now() - posledny > 1200) tick(performance.now()); }, 40);
+    }
 
     return {
       // pri posúvaní chatov medúza odpláva hore a stratí sa
@@ -1136,6 +1144,7 @@
         scrollY = y;
         host.style.opacity = String(clamp(1 - y / (H * .55 || 1), 0, 1).toFixed(3));
       },
+      nastavAktivna(v) { aktivna = v; if (v) last = 0; },
       tuk(x, y) {
         if (!jels.length || reduced) return;
         const r = host.getBoundingClientRect();
@@ -1418,7 +1427,7 @@
     const naHladani = location.pathname === '/explore/' || location.pathname === '/explore';
     let vrstva = document.getElementById('igclean-hladaj-meduzy');
     document.documentElement.classList.toggle('igclean-hladanie', naHladani);
-    if (!naHladani) { if (vrstva) vrstva.style.opacity = '0'; return; }
+    if (!naHladani) { if (vrstva) vrstva.style.opacity = '0'; if (hladajMeduzy) hladajMeduzy.nastavAktivna(false); return; }
     if (!document.body) return;
     if (!vrstva) {
       const st = el('style');
@@ -1436,7 +1445,7 @@
       vrstva.setAttribute('aria-hidden', 'true');
       vrstva.innerHTML = '<canvas></canvas>';
       document.body.appendChild(vrstva);
-      hladajMeduzy = vytvorMeduzu(vrstva, { domovy: [[.34, .34], [.68, .68]], velkost: .19, max: 74 });
+      hladajMeduzy = vytvorMeduzu(vrstva, { domovy: [[.34, .32], [.68, .68]], velkost: .16, max: 62 });
       // keď píšeš do vyhľadávania, medúzy zmiznú, aby neprekážali výsledkom
       const obnov = () => setTimeout(uplatniMeduzyHladania, 30);
       document.addEventListener('focusin', obnov, true);
@@ -1448,6 +1457,7 @@
     const pise = pole && (document.activeElement === pole || pole.value);
     const posunute = (document.scrollingElement || document.documentElement).scrollTop > 40;
     vrstva.style.opacity = pise || posunute ? '0' : '1';
+    if (hladajMeduzy) hladajMeduzy.nastavAktivna(!(pise || posunute));
   }
 
   // ===== Spodná lišta Instagramu: apka má vlastnú, tak túto skryjeme =====
