@@ -199,52 +199,69 @@ struct MathProblem {
     let answer: Int
     var isEquation = false
 
-    // level 0 = obyčajný príklad, level 1 = rovnica (ťažšie)
+    var hint = "x = ?"
+
+    // level 0 = ťažký príklad, level 1 = ťažká rovnica
     static func random(level: Int) -> MathProblem {
         level >= 1 ? equation() : arithmetic()
     }
 
-    private static func xTerm(_ k: Int) -> String { k == 1 ? "x" : "\(k)x" }
+    private static func term(_ k: Int, _ v: String, first: Bool = false) -> String {
+        let abs = Swift.abs(k)
+        let body = abs == 1 && !v.isEmpty ? v : "\(abs)\(v)"
+        if first { return k < 0 ? "−" + body : body }
+        return (k < 0 ? " − " : " + ") + body
+    }
 
     static func equation() -> MathProblem {
         switch Int.random(in: 0...2) {
         case 0:
-            let x = Int.random(in: 3...15)
-            let a = Int.random(in: 3...9)
-            let b = Int.random(in: 5...40)
-            return MathProblem(text: "\(a)x + \(b) = \(a * x + b)", answer: x, isEquation: true)
+            // sústava dvoch rovníc, pýtame sa na x
+            let x = Int.random(in: 4...19), y = Int.random(in: 3...17)
+            var a1 = 0, b1 = 0, a2 = 0, b2 = 0
+            repeat {
+                a1 = Int.random(in: 2...9); b1 = Int.random(in: 2...9)
+                a2 = Int.random(in: 2...9); b2 = -Int.random(in: 2...9)
+            } while a1 * b2 == a2 * b1
+            let c1 = a1 * x + b1 * y, c2 = a2 * x + b2 * y
+            let text = "\(term(a1, "x", first: true))\(term(b1, "y")) = \(c1)\n\(term(a2, "x", first: true))\(term(b2, "y")) = \(c2)"
+            return MathProblem(text: text, answer: x, isEquation: true)
         case 1:
-            let x = Int.random(in: 3...12)
-            let a = Int.random(in: 5...9)
-            let c = Int.random(in: 1...(a - 2))
-            let k = (a - c) * x
-            let b = Int.random(in: 3...(k - 3))
-            let d = k - b
-            return MathProblem(text: "\(a)x − \(b) = \(xTerm(c)) + \(d)", answer: x, isEquation: true)
+            // kvadratická rovnica, kladný koreň
+            let r1 = Int.random(in: 4...17), r2 = -Int.random(in: 3...14)
+            let bq = -(r1 + r2), cq = r1 * r2
+            var text = "x²"
+            if bq != 0 { text += term(bq, "x") }
+            text += term(cq, "") + " = 0"
+            return MathProblem(text: text, answer: r1, isEquation: true, hint: "kladné x = ?")
         default:
-            let x = Int.random(in: 2...10)
-            let a = Int.random(in: 3...8)
-            let b = Int.random(in: 2...9)
-            return MathProblem(text: "\(a)(x + \(b)) = \(a * (x + b))", answer: x, isEquation: true)
+            // rovnica so zlomkom
+            let x = Int.random(in: 5...21), c = Int.random(in: 3...7), a = Int.random(in: 2...9)
+            var bb = Int.random(in: 4...30)
+            while (a * x + bb) % c != 0 { bb += 1 }
+            let v = (a * x + bb) / c
+            var d = 2
+            while d * x - v < 3 { d += 1 }
+            let e = d * x - v
+            return MathProblem(text: "(\(a)x + \(bb)) ÷ \(c) = \(d)x − \(e)", answer: x, isEquation: true)
         }
     }
 
     static func arithmetic() -> MathProblem {
         switch Int.random(in: 0...2) {
         case 0:
-            let a = Int.random(in: 12...29)
-            let b = Int.random(in: 3...9)
+            let a = Int.random(in: 137...789)
+            let b = Int.random(in: 23...89)
             return MathProblem(text: "\(a) × \(b)", answer: a * b)
         case 1:
-            let a = Int.random(in: 25...89)
-            let b = Int.random(in: 12...49)
-            let c = Int.random(in: 10...min(60, a + b - 10))
-            return MathProblem(text: "\(a) + \(b) − \(c)", answer: a + b - c)
+            let q = Int.random(in: 47...189)
+            let b = Int.random(in: 17...48)
+            return MathProblem(text: "\(q * b) ÷ \(b)", answer: q)
         default:
-            let a = Int.random(in: 6...12)
-            let b = Int.random(in: 6...12)
-            let c = Int.random(in: 10...50)
-            return MathProblem(text: "\(a) × \(b) + \(c)", answer: a * b + c)
+            let a = Int.random(in: 31...69)
+            let b = Int.random(in: 12...39)
+            let c = Int.random(in: 12...39)
+            return MathProblem(text: "\(a)² − \(b) × \(c)", answer: a * a - b * c)
         }
     }
 }
@@ -340,8 +357,8 @@ struct LimitSheet: View {
             .disabled(!model.canAddBonus)
             Text(model.canAddBonus
                  ? (model.bonusesToday == 0
-                    ? "Vyrieš príklad a pridaj si 5 minút. Dnes ešte 2×."
-                    : "Druhý raz to bude rovnica. Dnes ešte 1×.")
+                    ? "Vyrieš ťažký príklad a pridaj si 5 minút na Domov. Dnes ešte 2×."
+                    : "Druhý raz to bude ťažká rovnica. Dnes ešte 1×.")
                  : "Dnes si už pridal \(UsageTracker.maxBonuses)×. Zajtra znova.")
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
@@ -354,11 +371,14 @@ struct LimitSheet: View {
             Text(p.isEquation ? "Vyrieš rovnicu" : "Vyrieš príklad")
                 .font(.system(size: 22, weight: .bold))
             Text(p.isEquation ? p.text : "\(p.text) = ?")
-                .font(.system(size: 36, weight: .bold, design: .rounded))
+                .font(.system(size: 32, weight: .bold, design: .rounded))
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .minimumScaleFactor(0.5)
                 .monospacedDigit()
                 .modifier(Shake(amount: shake))
             if p.isEquation {
-                Text("x = ?")
+                Text(p.hint)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(.secondary)
             }
@@ -450,8 +470,8 @@ struct SettingsView: View {
                     Text("Original: správy ako v Instagrame. Glass: sklenené karty na farebnej tapete. Sexo: chaty ako stĺpec veľkých profiloviek, poznámky a ďalšie veci v menu vpravo hore, svetlý alebo tmavý režim len pre chaty.")
                 }
                 Section {
-                    LabeledContent("Denný limit", value: "\(UsageTracker.baseMinutes) min")
-                    LabeledContent("Použité dnes", value: "\(model.usedMinutes) min")
+                    LabeledContent("Limit na Domov", value: "\(UsageTracker.baseMinutes) min denne")
+                    LabeledContent("Na Domov dnes", value: "\(model.usedMinutes) min")
                     LabeledContent("Pridané minúty dnes", value: "\(model.bonusesToday) z \(UsageTracker.maxBonuses)")
                 } header: {
                     Text("Čas")
@@ -479,7 +499,7 @@ struct SettingsView: View {
 // MARK: - Denný limit používania
 
 final class UsageTracker {
-    static let baseMinutes = 40      // ← základný denný limit
+    static let baseMinutes = 10      // ← denný limit na záložku Domov
     static let bonusMinutes = 5      // ← koľko pridá jeden vyriešený príklad
     static let maxBonuses = 2        // ← koľkokrát za deň
 
@@ -488,13 +508,14 @@ final class UsageTracker {
     private var lastState: Bool?
     var onChange: ((Bool) -> Void)?
     var onTick: (() -> Void)?
+    var shouldCount: () -> Bool = { true }   // čas beží len na Domov
 
     private var today: String {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         return f.string(from: Date())
     }
-    var usedSeconds: Int { defaults.integer(forKey: "usage-" + today) }
+    var usedSeconds: Int { defaults.integer(forKey: "home-usage-" + today) }
     var bonusesToday: Int { defaults.integer(forKey: "bonus-" + today) }
     var limitSeconds: Int { (Self.baseMinutes + Self.bonusMinutes * bonusesToday) * 60 }
     var limitReached: Bool { usedSeconds >= limitSeconds }
@@ -513,7 +534,7 @@ final class UsageTracker {
 
     func start() {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.tick(5) }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick(1) }
         report()
     }
 
@@ -529,7 +550,8 @@ final class UsageTracker {
     }
 
     private func tick(_ seconds: Int) {
-        defaults.set(usedSeconds + seconds, forKey: "usage-" + today)
+        guard shouldCount() else { report(); return }
+        defaults.set(usedSeconds + seconds, forKey: "home-usage-" + today)
         report()
     }
 
@@ -641,7 +663,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         mainScript = script
         super.init()
 
-        usage.resetBonusesOnce(tag: "v8")
+        usage.resetBonusesOnce(tag: "v9")
         reinstallScripts()
         controller.add(WeakMessageHandler(self), name: "igclean")
 
@@ -654,6 +676,10 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         }
 
         // limit: počítame čas len keď je apka na obrazovke
+        usage.shouldCount = { [weak self] in
+            guard let self else { return false }
+            return self.currentTab == .home && !self.inStories && !self.usage.limitReached
+        }
         usage.onChange = { [weak self] reached in self?.applyLimit(reached) }
         usage.onTick = { [weak self] in self?.refreshStats() }
         let nc = NotificationCenter.default
