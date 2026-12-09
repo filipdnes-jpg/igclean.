@@ -194,77 +194,270 @@ struct TimerPill: View {
 
 // MARK: - Okno časovača a +5 minút
 
+// Úlohy na +5 minút: dajú sa vyrátať v hlave, ale treba sa zamyslieť
+enum AngleFigure {
+    case triangle(alpha: Int, beta: Int, ask: Int)      // ask: 0 = A, 1 = B, 2 = C
+    case isosceles(apex: Int, askApex: Bool)
+    case straight(angle: Int, givenRight: Bool)
+    case exterior(alpha: Int, gamma: Int)               // vonkajší uhol pri B
+}
+
 struct MathProblem {
+    enum Kind { case equation, word, angle }
+    let kind: Kind
     let text: String
     let answer: Int
-    var isEquation = false
-
     var hint = "x = ?"
+    var figure: AngleFigure? = nil
 
-    // level 0 = ťažký príklad, level 1 = ťažká rovnica
-    static func random(level: Int) -> MathProblem {
-        level >= 1 ? equation() : arithmetic()
+    var title: String {
+        switch kind {
+        case .equation: return "Vyrieš rovnicu"
+        case .word: return "Slovná úloha"
+        case .angle: return "Vypočítaj uhol"
+        }
     }
 
-    private static func term(_ k: Int, _ v: String, first: Bool = false) -> String {
-        let abs = Swift.abs(k)
-        let body = abs == 1 && !v.isEmpty ? v : "\(abs)\(v)"
-        if first { return k < 0 ? "−" + body : body }
-        return (k < 0 ? " − " : " + ") + body
+    // level 0 = slovná úloha alebo uhol, level 1 = rovnica alebo ťažšia úloha
+    static func random(level: Int) -> MathProblem {
+        if level >= 1 {
+            switch Int.random(in: 0...3) {
+            case 0, 1: return equation()
+            case 2: return hardWord()
+            default: return angle(hard: true)
+            }
+        }
+        return Bool.random() ? word() : angle(hard: false)
+    }
+
+    static func angle(hard: Bool) -> MathProblem {
+        if hard {
+            if Bool.random() {
+                let a = Int.random(in: 4...10) * 5, g = Int.random(in: 5...12) * 5
+                return MathProblem(kind: .angle, text: "Aký veľký je vonkajší uhol označený otáznikom?",
+                                   answer: a + g, hint: "uhol v stupňoch", figure: .exterior(alpha: a, gamma: g))
+            }
+            // rovnoramenný: daný uhol pri základni, pýtame sa na uhol oproti
+            let base = Int.random(in: 7...15) * 5
+            return MathProblem(kind: .angle, text: "Trojuholník je rovnoramenný. Aký veľký je uhol pri vrchole?",
+                               answer: 180 - 2 * base, hint: "uhol v stupňoch", figure: .isosceles(apex: 180 - 2 * base, askApex: true))
+        }
+        switch Int.random(in: 0...2) {
+        case 0:
+            let a = Int.random(in: 7...14) * 5, b = Int.random(in: 6...13) * 5
+            let ask = Int.random(in: 0...2)
+            let ans = ask == 0 ? a : ask == 1 ? b : 180 - a - b
+            return MathProblem(kind: .angle, text: "Aký veľký je uhol označený otáznikom?",
+                               answer: ans, hint: "uhol v stupňoch", figure: .triangle(alpha: a, beta: b, ask: ask))
+        case 1:
+            let apex = Int.random(in: 4...20) * 5
+            let apexEven = apex % 10 == 0 ? apex : apex + 5   // aby vyšlo celé číslo
+            return MathProblem(kind: .angle, text: "Trojuholník je rovnoramenný. Aký veľký je uhol pri základni?",
+                               answer: (180 - apexEven) / 2, hint: "uhol v stupňoch", figure: .isosceles(apex: apexEven, askApex: false))
+        default:
+            let ang = Int.random(in: 5...16) * 5 + (Bool.random() ? 0 : 3)
+            return MathProblem(kind: .angle, text: "Čiara je rovná. Aký veľký je uhol označený otáznikom?",
+                               answer: 180 - ang, hint: "uhol v stupňoch", figure: .straight(angle: ang, givenRight: Bool.random()))
+        }
     }
 
     static func equation() -> MathProblem {
-        switch Int.random(in: 0...2) {
+        switch Int.random(in: 0...3) {
         case 0:
-            // sústava dvoch rovníc, pýtame sa na x
-            let x = Int.random(in: 4...19), y = Int.random(in: 3...17)
-            var a1 = 0, b1 = 0, a2 = 0, b2 = 0
-            repeat {
-                a1 = Int.random(in: 2...9); b1 = Int.random(in: 2...9)
-                a2 = Int.random(in: 2...9); b2 = -Int.random(in: 2...9)
-            } while a1 * b2 == a2 * b1
-            let c1 = a1 * x + b1 * y, c2 = a2 * x + b2 * y
-            let text = "\(term(a1, "x", first: true))\(term(b1, "y")) = \(c1)\n\(term(a2, "x", first: true))\(term(b2, "y")) = \(c2)"
-            return MathProblem(text: text, answer: x, isEquation: true)
+            // a(x − b) + c x = d x + e
+            let x = Int.random(in: 4...15), a = Int.random(in: 2...5), b = Int.random(in: 1...6)
+            let c = Int.random(in: 1...4), d = Int.random(in: 1...(a + c - 1))
+            let e = a * (x - b) + c * x - d * x
+            guard e > 0 else { return equation() }
+            let cx = c == 1 ? "x" : "\(c)x", dx = d == 1 ? "x" : "\(d)x"
+            return MathProblem(kind: .equation, text: "\(a)(x − \(b)) + \(cx) = \(dx) + \(e)", answer: x)
         case 1:
-            // kvadratická rovnica, kladný koreň
-            let r1 = Int.random(in: 4...17), r2 = -Int.random(in: 3...14)
-            let bq = -(r1 + r2), cq = r1 * r2
-            var text = "x²"
-            if bq != 0 { text += term(bq, "x") }
-            text += term(cq, "") + " = 0"
-            return MathProblem(text: text, answer: r1, isEquation: true, hint: "kladné x = ?")
+            // x/a + x/b = c
+            let pairs = [(2, 3), (3, 4), (2, 5), (3, 6), (4, 6), (2, 6), (4, 5)]
+            let (p, q) = pairs.randomElement()!
+            let l = p * q / gcd(p, q)
+            let x = l * Int.random(in: 1...4)
+            return MathProblem(kind: .equation, text: "x/\(p) + x/\(q) = \(x / p + x / q)", answer: x)
+        case 2:
+            // jednoduchá sústava
+            let x = Int.random(in: 6...25), y = Int.random(in: 2...(x - 1))
+            return MathProblem(kind: .equation, text: "x + y = \(x + y)\nx − y = \(x - y)", answer: x)
         default:
-            // rovnica so zlomkom
-            let x = Int.random(in: 5...21), c = Int.random(in: 3...7), a = Int.random(in: 2...9)
-            var bb = Int.random(in: 4...30)
-            while (a * x + bb) % c != 0 { bb += 1 }
-            let v = (a * x + bb) / c
-            var d = 2
-            while d * x - v < 3 { d += 1 }
-            let e = d * x - v
-            return MathProblem(text: "(\(a)x + \(bb)) ÷ \(c) = \(d)x − \(e)", answer: x, isEquation: true)
+            // ax − b = cx + d
+            let x = Int.random(in: 3...14), c = Int.random(in: 1...5), a = c + Int.random(in: 2...5)
+            let b = Int.random(in: 2...20), d = (a - c) * x - b
+            guard d > 0 else { return equation() }
+            let cx = c == 1 ? "x" : "\(c)x"
+            return MathProblem(kind: .equation, text: "\(a)x − \(b) = \(cx) + \(d)", answer: x)
         }
     }
 
-    static func arithmetic() -> MathProblem {
-        switch Int.random(in: 0...2) {
+    static func word() -> MathProblem {
+        switch Int.random(in: 0...5) {
         case 0:
-            let a = Int.random(in: 137...789)
-            let b = Int.random(in: 23...89)
-            return MathProblem(text: "\(a) × \(b)", answer: a * b)
+            let v = [40, 60, 80, 100, 120].randomElement()!, m = [15, 30, 45].randomElement()!, h = Int.random(in: 1...3)
+            return MathProblem(kind: .word, text: "Auto ide stálou rýchlosťou \(v) km/h. Koľko kilometrov prejde za \(h) h \(m) min?",
+                               answer: v * h + v * m / 60, hint: "kilometre")
         case 1:
-            let q = Int.random(in: 47...189)
-            let b = Int.random(in: 17...48)
-            return MathProblem(text: "\(q * b) ÷ \(b)", answer: q)
+            let pct = [10, 20, 25, 30, 40, 50].randomElement()!, price = [20, 40, 60, 80, 120, 200].randomElement()!
+            return MathProblem(kind: .word, text: "Mikina stojí \(price) €. Je zlacnená o \(pct) %. Koľko stojí po zľave?",
+                               answer: price - price * pct / 100, hint: "eurá")
+        case 2:
+            let w = [2, 3, 4, 6].randomElement()!, d = [6, 8, 12, 18, 24].randomElement()!
+            let w2 = [2, 3, 4, 6, 8, 12].filter { $0 != w && (w * d) % $0 == 0 }.randomElement() ?? w * 2
+            return MathProblem(kind: .word, text: "\(w) maliari vymaľujú dom za \(d) dní. Za koľko dní by ho vymaľovalo \(w2) maliarov rovnako rýchlo?",
+                               answer: w * d / w2, hint: "dni")
+        case 3:
+            let son = Int.random(in: 6...16), k = Int.random(in: 3...4)
+            return MathProblem(kind: .word, text: "Otec je \(k)× starší ako syn. Spolu majú \(son * (k + 1)) rokov. Koľko rokov má syn?",
+                               answer: son, hint: "roky")
+        case 4:
+            let a = Int.random(in: 3...9), b = Int.random(in: 4...12)
+            return MathProblem(kind: .word, text: "Obdĺžnik má obvod \(2 * (a + b)) cm a jedna strana má \(a) cm. Aký je jeho obsah?",
+                               answer: a * b, hint: "cm²")
         default:
-            let a = Int.random(in: 31...69)
-            let b = Int.random(in: 12...39)
-            let c = Int.random(in: 12...39)
-            return MathProblem(text: "\(a)² − \(b) × \(c)", answer: a * a - b * c)
+            let pen = Int.random(in: 2...6), book = pen + Int.random(in: 3...9)
+            let p = Int.random(in: 2...4), k = Int.random(in: 1...3)
+            return MathProblem(kind: .word, text: "Pero stojí \(pen) € a zošit o \(book - pen) € viac. Kúpiš \(p) pier a \(k) zošity. Koľko zaplatíš?",
+                               answer: p * pen + k * book, hint: "eurá")
         }
     }
+
+    static func hardWord() -> MathProblem {
+        switch Int.random(in: 0...2) {
+        case 0:
+            // o koľko rokov bude otec 2× starší
+            let son = Int.random(in: 4...12), years = Int.random(in: 2...10), dad = 2 * (son + years) - years
+            return MathProblem(kind: .word, text: "Otec má \(dad) rokov, syn \(son). O koľko rokov bude otec presne dvakrát starší ako syn?",
+                               answer: years, hint: "roky")
+        case 1:
+            // dva vlaky oproti sebe
+            let v1 = [60, 80, 90, 100].randomElement()!, v2 = [40, 60, 70, 80].randomElement()!, t = Int.random(in: 1...3)
+            return MathProblem(kind: .word, text: "Dve mestá sú od seba \((v1 + v2) * t) km. Naraz z nich vyrazia oproti sebe autá rýchlosťou \(v1) km/h a \(v2) km/h. O koľko hodín sa stretnú?",
+                               answer: t, hint: "hodiny")
+        default:
+            // kurčatá a králiky
+            let ch = Int.random(in: 4...15), r = Int.random(in: 3...12)
+            return MathProblem(kind: .word, text: "Na dvore sú sliepky a králiky. Majú spolu \(ch + r) hláv a \(2 * ch + 4 * r) nôh. Koľko je králikov?",
+                               answer: r, hint: "králiky")
+        }
+    }
+
+    private static func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
 }
+
+// Obrázok k úlohe s uhlom
+struct AngleFigureView: View {
+    let figure: AngleFigure
+
+    var body: some View {
+        Canvas { ctx, size in
+            let stroke = Color.white.opacity(0.9), accent = Color.orange
+            func label(_ t: String, _ p: CGPoint, _ c: Color) {
+                ctx.draw(Text(t).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundColor(c), at: p)
+            }
+            func arc(_ v: CGPoint, _ a1: CGPoint, _ a2: CGPoint, _ c: Color, r: CGFloat = 20) {
+                var s = atan2(a1.y - v.y, a1.x - v.x), e = atan2(a2.y - v.y, a2.x - v.x)
+                var d = e - s
+                while d > .pi { d -= 2 * .pi }
+                while d < -.pi { d += 2 * .pi }
+                var path = Path()
+                for i in 0...20 {
+                    let t = s + d * CGFloat(i) / 20
+                    let pt = CGPoint(x: v.x + cos(t) * r, y: v.y + sin(t) * r)
+                    if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+                }
+                ctx.stroke(path, with: .color(c), lineWidth: 2)
+                s += d / 2; e = s
+                _ = e
+            }
+            func inside(_ v: CGPoint, _ a1: CGPoint, _ a2: CGPoint, dist: CGFloat = 38) -> CGPoint {
+                let u1 = norm(a1 - v), u2 = norm(a2 - v), m = norm(u1 + u2)
+                return CGPoint(x: v.x + m.x * dist, y: v.y + m.y * dist)
+            }
+            // trojuholník podľa skutočných uhlov, vpasovaný do plochy
+            func tri(_ al: Int, _ be: Int) -> (CGPoint, CGPoint, CGPoint) {
+                let a = Double(al) * .pi / 180, b = Double(be) * .pi / 180
+                let ac = sin(b) / sin(a + b)
+                let pts = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: ac * cos(a), y: ac * sin(a))]
+                let minX = pts.map(\.x).min()!, maxX = pts.map(\.x).max()!, maxY = pts.map(\.y).max()!
+                let pad: CGFloat = 30
+                let sc = min((size.width - 2 * pad) / (maxX - minX), (size.height - 2 * pad) / max(maxY, 0.01))
+                let ox = (size.width - (maxX - minX) * sc) / 2 - minX * sc, base = size.height - pad
+                let m = pts.map { CGPoint(x: ox + $0.x * sc, y: base - $0.y * sc) }
+                return (m[0], m[1], m[2])
+            }
+            func poly(_ p: [CGPoint]) {
+                var path = Path(); path.addLines(p); path.closeSubpath()
+                ctx.stroke(path, with: .color(stroke), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+            }
+
+            switch figure {
+            case let .triangle(al, be, ask):
+                let (A, B, C) = tri(al, be)
+                poly([A, B, C])
+                let vals = [al, be, 180 - al - be], vs = [(A, B, C), (B, C, A), (C, A, B)]
+                for i in 0..<3 {
+                    let (v, p1, p2) = vs[i]
+                    let c = i == ask ? accent : stroke
+                    arc(v, p1, p2, c)
+                    label(i == ask ? "?" : "\(vals[i])°", inside(v, p1, p2), c)
+                }
+            case let .isosceles(apex, askApex):
+                let base = (180 - apex) / 2
+                let (A, B, C) = tri(base, base)
+                poly([A, B, C])
+                // značky rovnakých ramien
+                for (p, q) in [(A, C), (B, C)] {
+                    let m = CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2), n = norm(CGPoint(x: -(q.y - p.y), y: q.x - p.x))
+                    var t = Path(); t.move(to: CGPoint(x: m.x - n.x * 7, y: m.y - n.y * 7)); t.addLine(to: CGPoint(x: m.x + n.x * 7, y: m.y + n.y * 7))
+                    ctx.stroke(t, with: .color(stroke), lineWidth: 2)
+                }
+                if askApex {
+                    arc(A, B, C, stroke); label("\(base)°", inside(A, B, C), stroke)
+                    arc(C, A, B, accent); label("?", inside(C, A, B), accent)
+                } else {
+                    arc(C, A, B, stroke); label("\(apex)°", inside(C, A, B), stroke)
+                    arc(B, C, A, accent); label("?", inside(B, C, A), accent)
+                }
+            case let .straight(ang, givenRight):
+                let y = size.height * 0.72, O = CGPoint(x: size.width / 2, y: y)
+                let L = CGPoint(x: 20, y: y), R = CGPoint(x: size.width - 20, y: y)
+                var line = Path(); line.move(to: L); line.addLine(to: R)
+                ctx.stroke(line, with: .color(stroke), lineWidth: 2.5)
+                let t = Double(ang) * .pi / 180, len = min(size.width / 2 - 30, size.height * 0.62)
+                let P = CGPoint(x: O.x + cos(t) * len, y: y - sin(t) * len)
+                var ray = Path(); ray.move(to: O); ray.addLine(to: P)
+                ctx.stroke(ray, with: .color(stroke), lineWidth: 2.5)
+                let cR = givenRight ? stroke : accent, cL = givenRight ? accent : stroke
+                arc(O, R, P, cR, r: 24); arc(O, P, L, cL, r: 30)
+                label(givenRight ? "\(ang)°" : "?", inside(O, R, P, dist: 52), cR)
+                label(givenRight ? "?" : "\(180 - ang)°", inside(O, P, L, dist: 52), cL)
+            case let .exterior(al, ga):
+                let be = 180 - al - ga
+                let (A, B, C) = tri(al, be)
+                let sh = (B.x - A.x) * 0.28
+                let A2 = CGPoint(x: A.x - sh * 0.2, y: A.y), B2 = CGPoint(x: B.x - sh, y: B.y), C2 = CGPoint(x: C.x - sh * 0.6, y: C.y)
+                poly([A2, B2, C2])
+                let E = CGPoint(x: min(size.width - 8, B2.x + sh * 1.2), y: B2.y)
+                var ext = Path(); ext.move(to: B2); ext.addLine(to: E)
+                ctx.stroke(ext, with: .color(stroke), style: StrokeStyle(lineWidth: 2.5, dash: [6, 5]))
+                arc(A2, B2, C2, stroke); label("\(al)°", inside(A2, B2, C2), stroke)
+                arc(C2, A2, B2, stroke); label("\(ga)°", inside(C2, A2, B2), stroke)
+                arc(B2, E, C2, accent, r: 24); label("?", inside(B2, E, C2, dist: 46), accent)
+            }
+        }
+        .frame(height: 190)
+        .accessibilityLabel("Obrázok k úlohe s uhlom")
+    }
+
+    private func norm(_ p: CGPoint) -> CGPoint {
+        let l = max(0.0001, sqrt(p.x * p.x + p.y * p.y)); return CGPoint(x: p.x / l, y: p.y / l)
+    }
+}
+
+private func - (a: CGPoint, b: CGPoint) -> CGPoint { CGPoint(x: a.x - b.x, y: a.y - b.y) }
+private func + (a: CGPoint, b: CGPoint) -> CGPoint { CGPoint(x: a.x + b.x, y: a.y + b.y) }
 
 struct Shake: GeometryEffect {
     var amount: CGFloat
@@ -357,8 +550,8 @@ struct LimitSheet: View {
             .disabled(!model.canAddBonus)
             Text(model.canAddBonus
                  ? (model.bonusesToday == 0
-                    ? "Vyrieš ťažký príklad a pridaj si 5 minút na Domov. Dnes ešte 2×."
-                    : "Druhý raz to bude ťažká rovnica. Dnes ešte 1×.")
+                    ? "Vyrieš úlohu a pridaj si 5 minút na Domov. Dnes ešte 2×."
+                    : "Druhý raz to bude ťažšie. Dnes ešte 1×.")
                  : "Dnes si už pridal \(UsageTracker.maxBonuses)×. Zajtra znova.")
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
@@ -367,22 +560,23 @@ struct LimitSheet: View {
     }
 
     private func solveView(_ p: MathProblem) -> some View {
+        ScrollView {
         VStack(spacing: 16) {
-            Text(p.isEquation ? "Vyrieš rovnicu" : "Vyrieš príklad")
+            Text(p.title)
                 .font(.system(size: 22, weight: .bold))
-            Text(p.isEquation ? p.text : "\(p.text) = ?")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
+            if let f = p.figure {
+                AngleFigureView(figure: f)
+            }
+            Text(p.text)
+                .font(p.kind == .equation ? .system(size: 32, weight: .bold, design: .rounded) : .system(size: 19, weight: .medium))
                 .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .minimumScaleFactor(0.5)
+                .fixedSize(horizontal: false, vertical: true)
                 .monospacedDigit()
                 .modifier(Shake(amount: shake))
-            if p.isEquation {
-                Text(p.hint)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.secondary)
-            }
-            TextField(p.isEquation ? "x" : "Výsledok", text: $answer)
+            Text(p.hint)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.secondary)
+            TextField(p.kind == .equation ? "x" : "Výsledok", text: $answer)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .font(.system(size: 28, weight: .semibold, design: .rounded))
@@ -412,6 +606,9 @@ struct LimitSheet: View {
             }
             .foregroundColor(.secondary)
         }
+        .padding(.bottom, 20)
+        }
+        .scrollDismissesKeyboard(.interactively)
         .onAppear { focused = true }
     }
 
