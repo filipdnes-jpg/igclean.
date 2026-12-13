@@ -806,6 +806,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     let container = TabContainerView(frame: UIScreen.main.bounds)
     private var webViews: [AppTab: WKWebView] = [:]
     private var paths: [AppTab: String] = [:]
+    private var inboxLeftAt: Date?   // kedy sme naposledy odišli zo zoznamu chatov
     private var observations: [AppTab: NSKeyValueObservation] = [:]
     private let controller = WKUserContentController()
     private let usage = UsageTracker()
@@ -882,9 +883,11 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.usage.start()
+            self?.refreshInboxIfStale()
         }
         nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.usage.stop()
+            self?.markInboxLeft()
         }
         nc.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
             self?.keyboardVisible = true
@@ -946,7 +949,21 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         return wv
     }
 
+    // web Instagram v pozadí prestane dostávať nové správy, tak zoznam chatov po návrate obnovíme
+    private func markInboxLeft() {
+        if (paths[.messages] ?? "").hasPrefix("/direct/inbox") { inboxLeftAt = Date() }
+    }
+
+    private func refreshInboxIfStale() {
+        guard currentTab == .messages, (paths[.messages] ?? "").hasPrefix("/direct/inbox"),
+              let left = inboxLeftAt, Date().timeIntervalSince(left) > 20,
+              let wv = webViews[.messages] else { return }
+        inboxLeftAt = nil
+        wv.reload()
+    }
+
     private func show(_ tab: AppTab) {
+        if currentTab == .messages && tab != .messages { markInboxLeft() }
         let wv = webView(for: tab)
         for (t, v) in webViews {
             v.transform = .identity
@@ -955,6 +972,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         container.bringSubviewToFront(wv)
         currentTab = tab
         refreshActiveState()
+        refreshInboxIfStale()
     }
 
     private func normalized(_ url: URL?) -> String {

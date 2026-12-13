@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IG bez Reels
 // @description  Hides Instagram Reels
-// @version      2.9
+// @version      3.0
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @match        https://m.instagram.com/*
@@ -447,6 +447,13 @@
     #igclean-sexo.tmave .s-pill { background: #fff; color: #000; }
     #igclean-sexo .s-me { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; background: #8a6f5a; }
     #igclean-sexo .s-me img { width: 100%; height: 100%; object-fit: cover; }
+    #igclean-sexo .s-me { position: relative; cursor: pointer; transition: transform 120ms ease-out; }
+    #igclean-sexo .s-me:active { transform: scale(0.92); }
+    #igclean-sexo .s-me::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2.5px solid transparent; }
+    #igclean-sexo .s-me.obnovuje::after { border-color: rgba(255,255,255,0.95) transparent transparent transparent; animation: igc-spin 700ms linear infinite; }
+    #igclean-sexo .s-me.obnovuje img { opacity: 0.55; transition: opacity 200ms; }
+    @keyframes igc-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { #igclean-sexo .s-me.obnovuje::after { animation: none; border-color: rgba(255,255,255,0.95); } }
     #igclean-sexo .s-pill small { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; }
     #igclean-sexo button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
     #igclean-sexo .s-menubtn { width: 52px; height: 52px; border-radius: 50%; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; }
@@ -676,7 +683,7 @@
       <div class="s-date s-mono"><span>${den}</span><span>${String(d.getDate()).padStart(2, '0')}</span><span>${mesiac}</span><span class="s-meniny">${MENINY[(d.getMonth() + 1) + '-' + d.getDate()] || ''}</span></div>
       <div class="s-focus" aria-hidden="true"><span class="t"></span><span class="n s-mono" style="display:none">NOVÉ</span></div>
       <div class="s-scrim"></div>
-      <div class="s-pill"><div class="s-me"></div><small class="s-mono">AHOJ</small>
+      <div class="s-pill"><div class="s-me tap" role="button" tabindex="0" aria-label="Obnoviť chaty"></div><small class="s-mono">AHOJ</small>
         <button class="s-menubtn tap" aria-label="Menu správ">${IKONY.menu}</button></div>
       <div class="s-menu" role="menu">
         <button class="s-item" data-a="poznamky" role="menuitem">${IKONY.hudba}Poznámky</button>
@@ -717,6 +724,14 @@
     // ťuk do prázdneho priestoru hore = medúza sa odrazí
     scroll.addEventListener('click', (e) => {
       if (sexoMeduza && !e.target.closest('.s-row')) sexoMeduza.tuk(e.clientX, e.clientY);
+    });
+    // ťuk na vlastnú profilovku = obnoviť chaty
+    const ja = sexo.querySelector('.s-me');
+    ja.addEventListener('click', () => {
+      if (ja.classList.contains('obnovuje')) return;
+      ja.classList.add('obnovuje');
+      haptika('medium');
+      setTimeout(() => location.reload(), 250);
     });
     sexo.querySelector('.s-menubtn').addEventListener('click', () => sexo.classList.toggle('menu-otvorene'));
     sexo.querySelector('.s-scrim').addEventListener('click', () => sexo.classList.remove('menu-otvorene'));
